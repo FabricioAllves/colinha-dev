@@ -1156,7 +1156,7 @@ document.addEventListener('keydown', e => {
 // tema
 (function theme() {
   const saved = store.get('theme', null);
-  if (saved) document.documentElement.setAttribute('data-theme', saved);
+  document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
   $('#themeBtn').onclick = () => {
     const curT = document.documentElement.getAttribute('data-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     const nx = curT === 'dark' ? 'light' : 'dark';
