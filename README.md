@@ -2,7 +2,7 @@
 
 Revisão tech para entrevistas de **Node.js, React e React Native**, com foco em System Design.
 
-**Acesse:** https://fabricioallves.github.io/entrevista-fullstack/
+**Acesse:** https://fabricioallves.github.io/colinha-dev/
 
 ## O que tem
 
