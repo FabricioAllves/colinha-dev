@@ -58,7 +58,7 @@ COURSE.add({
         },
         {
           tag: 'tecnica', label: 'Reconciliação', title: 'Renderizar não é alterar o DOM',
-          text: '<p>O React compara o resultado da renderização com o estado anterior da interface por meio da <strong>reconciliação</strong>.</p><p>Só depois disso ele aplica no DOM as alterações necessárias. Se nada mudou no resultado, o DOM fica como estava.</p>',
+          text: '<p>O React compara o resultado da renderização com o estado anterior da interface por meio da <strong>reconciliação</strong>.</p><p>Só depois disso ele aplica no DOM as alterações necessárias. Se nada mudou no resultado, o DOM fica como estava.</p><p>No diagrama, as três setas acesas chegam ao mesmo <strong>Counter</strong>: estado, componente pai e contexto.</p>',
           scene: {
             type: 'flow', active: 2,
             items: [
@@ -98,6 +98,7 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], badges: { comp: 'reconcilia → DOM' } }
         }
       ],
+      quiz: {"q": "Um componente filho renderiza toda vez que o pai muda de estado, mesmo com as mesmas props. O que acontece com o DOM?", "options": ["O DOM do filho é recriado inteiro a cada render", "O React compara o resultado e só altera o DOM onde algo mudou", "O filho só renderiza se tiver um useEffect", "Todo re-render é um bug e deve ser evitado com React.memo"], "answer": 1, "why": "Renderizar é executar a função do componente; a reconciliação decide o que de fato muda no DOM. Só otimize se o Profiler mostrar custo real."},
       answer: 'O React utiliza um processo de renderização e reconciliação para identificar alterações na interface. Uma re-renderização não significa necessariamente uma atualização no DOM. Para investigar problemas de performance, utilizaria o React Profiler antes de aplicar otimizações.'
     },
     /* ------------------------------------------------------------------ */
@@ -199,6 +200,7 @@ COURSE.add({
           }
         }
       ],
+      quiz: {"q": "Você passa onDelete={() => remove(id)} para um ProductCard com React.memo, e ele continua renderizando a cada render do pai. Qual a causa mais provável?", "options": ["React.memo não funciona com funções", "A arrow function é uma referência nova a cada render, então a prop muda", "Falta um useMemo dentro do ProductCard", "A key da lista está errada"], "answer": 1, "why": "React.memo compara props por referência. Envolver a função em useCallback, com as dependências certas, mantém a mesma referência entre renders."},
       answer: 'Utilizaria useMemo para cálculos custosos, useCallback para estabilizar referências de funções quando necessário e React.memo para componentes que apresentam renderizações desnecessárias. Priorizaria otimizações baseadas em medições, não em suposições.'
     },
     /* ------------------------------------------------------------------ */
@@ -244,7 +246,7 @@ COURSE.add({
         },
         {
           tag: 'problema', label: 'Duas buscas', title: 'O usuário digita rápido',
-          text: '<p>O usuário digita <code>re</code> e logo depois <code>react</code>. O efeito dispara duas requisições.</p><p>A primeira, por acaso, é mais lenta.</p>',
+          text: '<p>O usuário digita <code>re</code> e logo depois <code>react</code>. O efeito dispara duas requisições.</p><p>A primeira, por acaso, é mais lenta.</p><p>Repare nas duas setas saindo do <strong>Componente</strong> para a <strong>API</strong>: <code>q=re</code> e <code>q=react</code>.</p>',
           scene: { type: 'diagram', on: ['ui', 'api'], flow: ['a1', 'a2'], badges: { ui: 'digitou "react"' } }
         },
         {
@@ -252,6 +254,11 @@ COURSE.add({
           text: '<p>A requisição antiga termina <strong>depois</strong> da nova e sobrescreve o resultado correto.</p><p>A tela mostra produtos de <code>re</code> enquanto o campo diz <code>react</code>. Isso é uma Race Condition no frontend.</p>',
           tip: { title: 'Bom saber', text: 'É o mesmo conceito da <a href="#race-condition">Race Condition</a> no backend: o resultado depende da ordem de chegada.' },
           scene: { type: 'diagram', on: ['api', 'st'], flow: ['r2'], fail: ['r1'], bad: ['st'], badges: { st: 'mostra "re"' } }
+        },
+        {
+          tag: 'problema', label: 'Linha do tempo', title: 'A ordem de chegada decide a tela',
+          text: '<p>Na linha do tempo, a requisição de <code>re</code> começa antes e termina por último.</p><p>Repare nas duas setas para o <strong>Estado</strong>: a vermelha chega depois da verde e apaga o resultado correto.</p>',
+          scene: {"type": "seq", "unit": "ms", "tmax": 900, "note": "A resposta de \"re\" chega por último e sobrescreve \"react\"", "lanes": [{"id": "input", "label": "Campo de busca", "sub": "o que o usuário vê"}, {"id": "ra", "label": "Requisição \"re\"", "sub": "mais lenta"}, {"id": "rb", "label": "Requisição \"react\""}, {"id": "st", "label": "Estado", "sub": "products"}], "items": [{"type": "dot", "lane": "input", "at": 0, "label": "digitou \"re\"", "tone": "muted"}, {"type": "span", "lane": "ra", "from": 20, "to": 760, "label": "GET ?q=re (lenta)", "tone": "warn"}, {"type": "dot", "lane": "input", "at": 150, "label": "digitou \"react\"", "tone": "info"}, {"type": "span", "lane": "rb", "from": 170, "to": 420, "label": "GET ?q=react", "tone": "info"}, {"type": "msg", "from": "rb", "to": "st", "at": 420, "at2": 450, "label": "setProducts(react)", "tone": "ok"}, {"type": "msg", "from": "ra", "to": "st", "at": 760, "at2": 800, "label": "setProducts(re)", "tone": "err"}, {"type": "dot", "lane": "st", "at": 840, "label": "tela mostra \"re\"", "tone": "err"}]}
         },
         {
           tag: 'solucao', label: 'AbortController', title: 'Cancele no cleanup',
@@ -278,8 +285,8 @@ COURSE.add({
         },
         {
           tag: 'solucao', label: 'Resultado', title: 'Só a última busca chega ao estado',
-          text: '<p>A requisição de <code>re</code> é abortada assim que <code>search</code> muda. Só a resposta de <code>react</code> atualiza o estado.</p><p>Outra opção é o <strong>controle de versão das respostas</strong>: ignorar qualquer resposta que não seja da busca mais recente.</p>',
-          scene: { type: 'diagram', flow: ['a2', 'r2'], fail: ['a1'], good: ['st'], badges: { ui: 'abort() no cleanup', st: 'mostra "react"' } }
+          text: '<p>A requisição de <code>re</code> é abortada assim que <code>search</code> muda. Na linha do tempo, ela termina no ponto vermelho do <code>abort()</code> e nunca chega ao <strong>Estado</strong>.</p><p>Outra opção é o <strong>controle de versão das respostas</strong>: ignorar qualquer resposta que não seja da busca mais recente.</p>',
+          scene: {"type": "seq", "unit": "ms", "tmax": 900, "note": "O cleanup aborta \"re\" assim que a busca muda", "lanes": [{"id": "input", "label": "Campo de busca"}, {"id": "ra", "label": "Requisição \"re\""}, {"id": "rb", "label": "Requisição \"react\""}, {"id": "st", "label": "Estado", "sub": "products"}], "items": [{"type": "dot", "lane": "input", "at": 0, "label": "digitou \"re\"", "tone": "muted"}, {"type": "span", "lane": "ra", "from": 20, "to": 150, "label": "GET ?q=re", "tone": "muted"}, {"type": "dot", "lane": "input", "at": 150, "label": "digitou \"react\"", "tone": "info"}, {"type": "dot", "lane": "ra", "at": 160, "label": "abort() no cleanup", "tone": "err"}, {"type": "span", "lane": "rb", "from": 170, "to": 420, "label": "GET ?q=react", "tone": "info"}, {"type": "msg", "from": "rb", "to": "st", "at": 420, "at2": 450, "label": "setProducts(react)", "tone": "ok"}, {"type": "dot", "lane": "st", "at": 520, "label": "tela mostra \"react\"", "tone": "ok"}]}
         },
         {
           tag: 'tecnica', label: 'Cleanup', title: 'O que o cleanup deve liberar',
@@ -304,6 +311,7 @@ COURSE.add({
           }
         }
       ],
+      quiz: {"q": "Numa busca, às vezes a lista mostra resultados de um termo antigo quando o usuário digita rápido. Qual correção ataca a causa?", "options": ["Aumentar o timeout do fetch", "Cancelar a requisição anterior no cleanup do useEffect com AbortController", "Tirar search do array de dependências", "Chamar setProducts dentro de um setTimeout"], "answer": 1, "why": "A causa é resposta fora de ordem. Cancelar (ou ignorar) a requisição antiga garante que só a busca mais recente atualize o estado."},
       answer: 'Utilizaria o cleanup do useEffect para remover listeners, cancelar requisições e liberar recursos. Para evitar Race Conditions entre requisições, utilizaria AbortController ou controle de versão das respostas.'
     },
     /* ------------------------------------------------------------------ */
@@ -373,7 +381,7 @@ COURSE.add({
         },
         {
           tag: 'solucao', label: 'Deduplicação', title: 'Dois componentes, uma requisição',
-          text: '<p>Dois componentes pedem <code>[\'products\']</code> ao mesmo tempo. O TanStack Query faz <strong>uma</strong> requisição e entrega o mesmo cache para os dois.</p><p>Ele também cuida de refetch, retries e invalidação de dados.</p>',
+          text: '<p>Dois componentes pedem <code>[\'products\']</code> ao mesmo tempo. O TanStack Query faz <strong>uma</strong> requisição e entrega o mesmo cache para os dois.</p><p>Ele também cuida de refetch, retries e invalidação de dados.</p><p>Veja as duas setas <code>useQuery</code> chegando ao cache e uma única seta saindo para a <strong>API</strong>.</p>',
           scene: { type: 'diagram', flow: ['q1', 'q2', 'f1'], badges: { tq: 'staleTime 60 s' } }
         },
         {
@@ -389,6 +397,7 @@ COURSE.add({
           }
         }
       ],
+      quiz: {"q": "Lista de produtos vinda da API e um modal aberto ou fechado. Onde guardar cada um?", "options": ["Os dois no Redux, para centralizar", "Produtos no TanStack Query; modal em useState ou Zustand", "Produtos em useState com useEffect; modal no TanStack Query", "Os dois no localStorage"], "answer": 1, "why": "Dados do servidor precisam de cache, refetch e deduplicação (Server State). Estado de interface é local e síncrono (Client State)."},
       answer: 'Separaria o estado local da interface dos dados provenientes do servidor. Utilizaria useState ou Zustand para estados de interface e TanStack Query para gerenciamento de Server State, evitando implementar manualmente cache, refetch e controle de requisições.'
     },
     /* ------------------------------------------------------------------ */
@@ -488,6 +497,7 @@ COURSE.add({
           }
         }
       ],
+      quiz: {"q": "Um catálogo público precisa de SEO e os preços mudam algumas vezes por dia. Qual estratégia encaixa melhor?", "options": ["CSR puro", "SSG gerado só no deploy", "ISR (ou SSR) com revalidação", "Renderizar tudo dentro de um Web Worker"], "answer": 2, "why": "Precisa de HTML pronto para SEO e de atualização periódica. ISR revalida as páginas sem rebuild completo; SSR também serve se o dado mudar a cada requisição."},
       answer: 'Escolheria a estratégia de renderização conforme a necessidade de SEO, atualização dos dados, personalização e performance. Um dashboard administrativo pode utilizar CSR, enquanto um catálogo público pode se beneficiar de SSR ou ISR.'
     },
     /* ------------------------------------------------------------------ */
@@ -518,7 +528,7 @@ COURSE.add({
       steps: [
         {
           tag: 'conceito', label: 'HTML pronto', title: 'O servidor entrega o HTML',
-          text: '<p>Com SSR, o servidor retorna o HTML de um botão. O navegador já consegue <strong>mostrar</strong> o botão.</p><p>Mas ainda não há nenhum <code>onClick</code> ligado a ele.</p>',
+          text: '<p>Com SSR, o servidor retorna o HTML de um botão. O navegador já consegue <strong>mostrar</strong> o botão.</p><p>Mas ainda não há nenhum <code>onClick</code> ligado a ele.</p><p>A seta acesa vai do <strong>Servidor</strong> ao <strong>Navegador</strong>: a página já aparece, mas ainda sem eventos.</p>',
           scene: { type: 'diagram', on: ['srv', 'nav'], flow: ['h1'], badges: { nav: 'visível, sem eventos' } }
         },
         {
@@ -556,6 +566,7 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['h1', 'h2'] }
         }
       ],
+      quiz: {"q": "Uma página com SSR mostra o horário atual com new Date() e aparece um aviso de hydration mismatch. Por quê?", "options": ["Servidor e cliente geram valores diferentes na renderização inicial", "Faltou useMemo no componente", "O CSS não carregou a tempo", "O navegador não suporta SSR"], "answer": 0, "why": "O HTML inicial precisa ser igual no servidor e no cliente. Valores que variam (data, Math.random) devem vir como dado do servidor ou ser aplicados depois, num efeito."},
       answer: 'Hydration é o processo de conectar a lógica interativa do React ao HTML renderizado no servidor. Para evitar hydration mismatches, garantiria que a renderização inicial fosse consistente entre servidor e cliente.'
     },
     /* ------------------------------------------------------------------ */
@@ -618,7 +629,7 @@ function App() {
         },
         {
           tag: 'solucao', label: 'Sob demanda', title: 'O chunk chega quando a tela abre',
-          text: '<p>Quando o usuário abre os relatórios, o navegador baixa <code>Reports.js</code>. O dashboard só é baixado se ele for acessado.</p>',
+          text: '<p>Quando o usuário abre os relatórios, o navegador baixa <code>Reports.js</code>. O dashboard só é baixado se ele for acessado.</p><p>A seta tracejada acesa é o <code>import()</code> que baixa o <strong>Reports.js</strong> só nesse momento.</p>',
           scene: { type: 'diagram', flow: ['l1'], badges: { rep: 'baixado ao abrir' } }
         },
         {
@@ -640,6 +651,7 @@ function App() {
           scene: { type: 'diagram', flow: ['l1', 'l2'] }
         }
       ],
+      quiz: {"q": "A tela de login baixa 2 MB de JavaScript porque o bundle inclui os relatórios. Qual a primeira medida?", "options": ["Minificar mais o bundle", "Dividir por rota com React.lazy e Suspense, carregando relatórios sob demanda", "Colocar os relatórios num iframe", "Usar useMemo nos componentes de relatório"], "answer": 1, "why": "Code splitting por rota tira do bundle inicial o que a tela atual não usa. O chunk dos relatórios só é baixado quando a rota abre."},
       answer: 'Utilizaria Code Splitting por rota e Lazy Loading para componentes pesados ou funcionalidades pouco utilizadas. Isso reduz o tamanho inicial do bundle e melhora o carregamento da aplicação.'
     },
     /* ------------------------------------------------------------------ */
@@ -685,6 +697,11 @@ function App() {
           }
         },
         {
+          tag: 'comparar', label: 'Linha do tempo', title: 'Quando cada um dispara',
+          text: '<p>As 8 teclas chegam a cada ~110 ms. O <strong>debounce</strong> reinicia a espera a cada tecla e só dispara 500 ms depois da última: uma busca só.</p><p>O <strong>throttle</strong> dispara durante a digitação, no máximo uma vez a cada 200 ms. Compare os pontos verdes e azuis.</p>',
+          scene: {"type": "seq", "unit": "ms", "tmax": 1500, "ticks": [0, 300, 600, 900, 1200, 1500], "note": "Debounce espera a pausa; throttle roda no máximo a cada 200 ms", "lanes": [{"id": "k", "label": "Teclas", "sub": "digitando \"notebook\""}, {"id": "deb", "label": "Debounce 500 ms", "sub": "busca"}, {"id": "thr", "label": "Throttle 200 ms", "sub": "scroll, resize"}], "items": [{"type": "dot", "lane": "k", "at": 0, "label": "n", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 110, "label": "o", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 220, "label": "t", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 330, "label": "e", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 450, "label": "b", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 560, "label": "o", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 680, "label": "o", "tone": "muted"}, {"type": "dot", "lane": "k", "at": 800, "label": "k", "tone": "muted"}, {"type": "span", "lane": "deb", "from": 800, "to": 1300, "label": "pausa de 500 ms", "tone": "muted"}, {"type": "dot", "lane": "deb", "at": 1300, "label": "1 busca", "tone": "ok"}, {"type": "dot", "lane": "thr", "at": 0, "label": "roda", "tone": "info"}, {"type": "dot", "lane": "thr", "at": 220, "label": "roda", "tone": "info"}, {"type": "dot", "lane": "thr", "at": 450, "label": "roda", "tone": "info"}, {"type": "dot", "lane": "thr", "at": 680, "label": "roda", "tone": "info"}]}
+        },
+        {
           tag: 'tecnica', label: 'Experimente', title: 'Veja a diferença nos eventos',
           text: '<p>Mova o mouse sobre a área ou clique em <strong>Simular digitação</strong>.</p><p>O debounce dispara uma vez depois da pausa. O throttle dispara em intervalos regulares enquanto os eventos continuam.</p>',
           scene: { type: 'widget', name: 'debounceThrottle' }
@@ -710,6 +727,7 @@ function App() {
           }
         }
       ],
+      quiz: {"q": "Você precisa salvar a posição do scroll enquanto o usuário rola uma lista longa. Qual técnica usar?", "options": ["Debounce de 500 ms", "Throttle de uns 200 ms", "Nenhuma: salvar em todo evento de scroll", "Um setInterval de 1 s independente do scroll"], "answer": 1, "why": "Scroll é um evento contínuo: o throttle executa em intervalos regulares enquanto ele acontece. O debounce só rodaria quando o usuário parasse de rolar."},
       answer: 'Utilizaria Debounce para buscas, aguardando o usuário parar de digitar. Utilizaria Throttle para eventos contínuos, limitando a frequência de processamento durante sua execução.'
     },
     /* ------------------------------------------------------------------ */
@@ -756,6 +774,11 @@ function App() {
           }
         },
         {
+          tag: 'problema', label: 'Linha do tempo', title: 'Quando a API falha',
+          text: '<p>Na linha do tempo, a interface mostra <strong>101 curtidas</strong> logo depois do clique, sem esperar a API.</p><p>Quando chega o <code>500</code> (seta vermelha), o app restaura o snapshot: o contador volta para 100.</p>',
+          scene: {"type": "seq", "unit": "ms", "tmax": 1000, "note": "A tela muda antes da API responder e volta se der erro", "lanes": [{"id": "u", "label": "Usuário"}, {"id": "ui", "label": "Interface", "sub": "contador"}, {"id": "api", "label": "API", "sub": "POST /likes"}], "items": [{"type": "dot", "lane": "u", "at": 0, "label": "clique", "tone": "info"}, {"type": "msg", "from": "u", "to": "ui", "at": 0, "at2": 30, "label": "curtir", "tone": "info"}, {"type": "span", "lane": "ui", "from": 30, "to": 820, "label": "101 curtidas (otimista)", "tone": "ok"}, {"type": "msg", "from": "ui", "to": "api", "at": 60, "at2": 100, "label": "POST /likes", "tone": "info"}, {"type": "span", "lane": "api", "from": 100, "to": 780, "label": "processando", "tone": "muted"}, {"type": "msg", "from": "api", "to": "ui", "at": 780, "at2": 820, "label": "500 erro", "tone": "err"}, {"type": "dot", "lane": "ui", "at": 880, "label": "rollback: 100", "tone": "warn"}]}
+        },
+        {
           tag: 'tecnica', label: 'TanStack Query', title: 'onMutate, onError e onSettled',
           text: '<p>O TanStack Query permite implementar esse comportamento utilizando callbacks como <code>onMutate</code>, <code>onError</code> e <code>onSettled</code>.</p><p>Exemplo didático e simplificado:</p>',
           scene: {
@@ -791,6 +814,7 @@ function App() {
           scene: { type: 'widget', name: 'optimisticLike' }
         }
       ],
+      quiz: {"q": "Em qual ação a atualização otimista é uma má ideia?", "options": ["Curtir uma publicação", "Marcar uma tarefa como concluída", "Confirmar um pagamento", "Renomear um item da lista"], "answer": 2, "why": "Operações financeiras críticas não devem mostrar sucesso antes da confirmação. Desfazer um \"pagamento aprovado\" quebra a confiança e gera suporte."},
       answer: 'Utilizaria Optimistic Updates para melhorar a percepção de performance em operações de baixo risco, mantendo um snapshot do estado anterior para realizar rollback em caso de falha. Evitaria apresentar confirmações otimistas em operações financeiras críticas.'
     }
   ]
@@ -843,7 +867,7 @@ COURSE.add({
         },
         {
           tag: 'problema', label: '401', title: 'Não sei quem você é',
-          text: '<p>Sem token, ou com token inválido ou expirado, a requisição para na autenticação.</p><p>A resposta é <code>401 Unauthorized</code>.</p>',
+          text: '<p>Sem token, ou com token inválido ou expirado, a requisição para na autenticação.</p><p>A resposta é <code>401 Unauthorized</code>.</p><p>Siga a seta acesa da <strong>Autenticação</strong> até o <strong>401</strong>: a requisição nem chega à autorização.</p>',
           scene: { type: 'diagram', on: ['req', 'authn', 'n401'], flow: ['e1', 'e4'], badges: { authn: 'token expirado' } }
         },
         {
@@ -879,6 +903,7 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'] }
         }
       ],
+      quiz: {"q": "Um usuário logado com papel viewer tenta DELETE /users/42. Qual resposta a API deve dar?", "options": ["401, porque falhou a autorização", "403, porque está autenticado mas sem permissão", "404 sempre, para esconder o recurso", "200, já que o frontend esconde o botão"], "answer": 1, "why": "401 é \"não sei quem você é\"; 403 é \"sei quem você é, mas você não pode\". E essa checagem precisa estar no backend."},
       answer: 'Implementaria autenticação e autorização como responsabilidades distintas. A autorização deve ser validada no backend, independentemente de o frontend esconder botões ou rotas.'
     },
     /* ------------------------------------------------------------------ */
@@ -937,7 +962,7 @@ COURSE.add({
         },
         {
           tag: 'tecnica', label: 'Login', title: 'O login devolve dois tokens',
-          text: '<p>Depois de validar as credenciais, o serviço de autenticação devolve um <strong>Access Token</strong> e um <strong>Refresh Token</strong>.</p>',
+          text: '<p>Depois de validar as credenciais, o serviço de autenticação devolve um <strong>Access Token</strong> e um <strong>Refresh Token</strong>.</p><p>As duas setas entre <strong>Cliente</strong> e <strong>Auth</strong> são o pedido de login e a resposta com os dois tokens.</p>',
           scene: { type: 'diagram', on: ['cli', 'auth'], flow: ['j1', 'j2'] }
         },
         {
@@ -947,13 +972,18 @@ COURSE.add({
         },
         {
           tag: 'problema', label: 'Expirou', title: 'O Access Token expirou',
-          text: '<p>Como o Access Token tem <strong>duração curta</strong>, uma hora ele expira e a API responde <code>401</code>.</p><p>Duração curta limita o estrago se o token vazar.</p>',
+          text: '<p>Como o Access Token tem <strong>duração curta</strong>, uma hora ele expira e a API responde <code>401</code>.</p><p>Duração curta limita o estrago se o token vazar.</p><p>A seta vermelha da <strong>API</strong> de volta ao <strong>Cliente</strong> é o <code>401</code>.</p>',
           scene: { type: 'diagram', on: ['cli', 'api'], fail: ['j4'], badges: { api: 'token expirado' } }
         },
         {
           tag: 'solucao', label: 'Renovar', title: 'Refresh Token renova o acesso',
           text: '<p>O cliente usa o Refresh Token para pedir um novo Access Token, sem pedir a senha de novo.</p><p>Com <strong>rotação</strong>, cada uso gera um novo Refresh Token e invalida o anterior. Isso permite detectar reuso e revogar.</p>',
           scene: { type: 'diagram', on: ['cli', 'auth'], flow: ['j5', 'j2'], badges: { auth: 'rotação + revogação' } }
+        },
+        {
+          tag: 'tecnica', label: 'Linha do tempo', title: 'Renovação sem o usuário perceber',
+          text: '<p>Um interceptor HTTP no app recebe o <code>401</code> (seta vermelha), chama <code>/refresh</code> e recebe um novo par de tokens.</p><p>Depois repete a requisição original, que agora volta <code>200</code>. Se o refresh também falhar, aí sim o app manda para o login.</p>',
+          scene: {"type": "seq", "tmax": 520, "ticks": [0, 130, 260, 390, 520], "unit": "ms", "note": "O usuário nem percebe: o app renova e repete a requisição", "lanes": [{"id": "app", "label": "App React", "sub": "interceptor HTTP"}, {"id": "api", "label": "API"}, {"id": "auth", "label": "Auth", "sub": "/refresh"}], "items": [{"type": "msg", "from": "app", "to": "api", "at": 0, "at2": 40, "label": "GET /orders", "tone": "info"}, {"type": "msg", "from": "api", "to": "app", "at": 80, "at2": 120, "label": "401 expirado", "tone": "err"}, {"type": "msg", "from": "app", "to": "auth", "at": 160, "at2": 200, "label": "POST /refresh", "tone": "info"}, {"type": "dot", "lane": "auth", "at": 240, "label": "rotação: novo par", "tone": "violet"}, {"type": "msg", "from": "auth", "to": "app", "at": 280, "at2": 320, "label": "access + refresh", "tone": "ok"}, {"type": "msg", "from": "app", "to": "api", "at": 360, "at2": 400, "label": "repete GET /orders", "tone": "info"}, {"type": "msg", "from": "api", "to": "app", "at": 440, "at2": 480, "label": "200 OK", "tone": "ok"}]}
         },
         {
           tag: 'comparar', label: 'Tokens', title: 'Access Token e Refresh Token',
@@ -972,6 +1002,7 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['j1', 'j2', 'j3'] }
         }
       ],
+      quiz: {"q": "O access token expirou no meio do uso do app. O que o app deve fazer?", "options": ["Pedir login e senha de novo", "Usar o refresh token para obter um novo par e repetir a requisição", "Aumentar a duração do access token para 30 dias", "Repetir a requisição com o mesmo token até funcionar"], "answer": 1, "why": "O refresh token existe para renovar o acesso sem pedir credenciais. Com rotação, o refresh antigo é invalidado e um reuso pode ser detectado."},
       answer: 'Utilizaria Access Tokens de curta duração e Refresh Tokens com rotação e possibilidade de revogação. Validaria assinatura, expiração, issuer e audience. Também avaliaria a estratégia de armazenamento dos tokens considerando os riscos de XSS e CSRF.',
       deep: [
         {
@@ -1094,6 +1125,7 @@ COURSE.add({
           }
         }
       ],
+      quiz: {"q": "Configurar um CORS restritivo na API impede que alguém chame seus endpoints com curl?", "options": ["Sim, CORS bloqueia qualquer cliente HTTP", "Não: CORS é aplicado pelo navegador; quem protege a API é a autenticação e a autorização", "Sim, desde que Access-Control-Allow-Origin seja *", "Só se a API usar HTTPS"], "answer": 1, "why": "CORS controla o acesso entre origens dentro do navegador. Fora dele, não vale nada; a proteção real é validar auth no backend."},
       answer: 'Usaria queries parametrizadas contra SQL Injection, deixaria o React escapar o conteúdo e sanitizaria qualquer HTML não confiável contra XSS, protegeria a sessão com cookies SameSite e CSRF Token, e configuraria CORS com uma allowlist de origens confiáveis. Também deixaria claro que CORS não é autenticação: a API continua validando quem faz cada chamada.'
     },
     /* ------------------------------------------------------------------ */
@@ -1176,6 +1208,7 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], fail: ['e4'] }
         }
       ],
+      quiz: {"q": "Regra: só o autor pode editar um documento, e apenas enquanto ele está em rascunho. Qual modelo expressa isso melhor?", "options": ["RBAC com um papel \"editor\"", "ABAC, usando atributos do usuário e do recurso (ownerId, status)", "Esconder o botão de editar no frontend", "CORS restrito por origem"], "answer": 1, "why": "A decisão depende de atributos (dono e status), não só do papel. ABAC expressa isso, sempre validado no backend."},
       answer: 'Utilizaria RBAC para cenários com papéis bem definidos e ABAC quando a autorização depender de regras mais granulares, como organização, propriedade do recurso ou status. Garantiria a validação dessas permissões no backend.'
     }
   ]

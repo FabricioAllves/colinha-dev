@@ -47,17 +47,17 @@ COURSE.add({
         },
         {
           tag: 'conceito', label: 'I/O delegado', title: 'O I/O sai da thread principal',
-          text: '<p>Quando você faz uma consulta ao banco, uma requisição HTTP ou uma leitura assíncrona de arquivo, o Node.js entrega o trabalho para a <strong>libuv</strong> e o sistema operacional.</p><p>Enquanto aguarda o resultado, a thread principal continua atendendo outras operações.</p>',
+          text: '<p>Quando você faz uma consulta ao banco, uma requisição HTTP ou uma leitura assíncrona de arquivo, o Node.js entrega o trabalho para a <strong>libuv</strong> e o sistema operacional.</p><p>Enquanto aguarda o resultado, a thread principal continua atendendo outras operações.</p><p>No diagrama, siga a seta da <strong>call stack</strong> até a <strong>libuv</strong>: é ali que o I/O fica esperando.</p>',
           scene: { type: 'diagram', on: ['code', 'stack', 'libuv'], flow: ['e1', 'e2'], badges: { libuv: 'SELECT, fetch, fs' } }
         },
         {
           tag: 'tecnica', label: 'Filas', title: 'O callback volta por uma fila',
-          text: '<p>Quando o I/O termina, o callback entra numa fila. O <strong>Event Loop</strong> só o coloca na call stack quando a pilha está vazia.</p><p>É esse mecanismo que permite lidar com operações assíncronas sem bloquear continuamente a thread principal.</p>',
+          text: '<p>Quando o I/O termina, o callback entra numa fila. O <strong>Event Loop</strong> só o coloca na call stack quando a pilha está vazia.</p><p>É esse mecanismo que permite lidar com operações assíncronas sem bloquear continuamente a thread principal.</p><p>Acompanhe o caminho aceso: libuv → Timers / I/O → Event Loop → call stack.</p>',
           scene: { type: 'diagram', on: ['libuv', 'macro', 'loop', 'stack'], flow: ['e3', 'e4', 'e6'] }
         },
         {
           tag: 'conceito', label: 'Microtasks', title: 'Microtasks passam na frente',
-          text: '<p>Existem duas filas importantes. Callbacks de <strong>Promises</strong> vão para as <strong>microtasks</strong>. Timers e I/O vão para as <strong>macrotasks</strong>.</p><p>Sempre que a pilha esvazia, o Event Loop processa <strong>todas</strong> as microtasks antes do próximo timer.</p>',
+          text: '<p>Existem duas filas importantes. Callbacks de <strong>Promises</strong> vão para as <strong>microtasks</strong>. Timers e I/O vão para as <strong>macrotasks</strong>.</p><p>Sempre que a pilha esvazia, o Event Loop processa <strong>todas</strong> as microtasks antes do próximo timer.</p><p>Repare que agora a seta acesa sai de <strong>Microtasks</strong>, não de Timers.</p>',
           scene: { type: 'diagram', on: ['micro', 'loop', 'stack'], flow: ['e5', 'e6'], badges: { micro: 'Promise.then' } }
         },
         {
@@ -81,6 +81,35 @@ console.log('D');`
           scene: { type: 'widget', name: 'eventLoop' }
         },
         {
+          tag: 'tecnica', label: 'Linha do tempo', title: 'A mesma ordem, vista no tempo',
+          text: '<p>Cada faixa é uma parte do runtime. O código síncrono ocupa a <strong>call stack</strong> primeiro e imprime A e D.</p><p>Só quando a pilha esvazia entra a microtask C. O timer B, mesmo com 0 ms, espera a vez dele.</p>',
+          scene: {
+            type: 'seq', tmax: 6, ticks: [0, 1, 2, 3, 4, 5, 6], note: 'síncrono → microtasks → timers',
+            lanes: [
+              { id: 'stack', label: 'Call stack', sub: 'executa JS' },
+              { id: 'micro', label: 'Microtasks', sub: 'Promises' },
+              { id: 'timers', label: 'Timers', sub: 'setTimeout' },
+              { id: 'out', label: 'Console', sub: 'o que aparece' }
+            ],
+            items: [
+              { type: 'span', lane: 'stack', from: 0, to: 0.9, label: "log('A')", tone: 'info' },
+              { type: 'dot', lane: 'out', at: 0.9, label: 'A', tone: 'ok' },
+              { type: 'span', lane: 'stack', from: 1, to: 1.9, label: 'setTimeout', tone: 'info' },
+              { type: 'span', lane: 'timers', from: 1.9, to: 5, label: 'B esperando a vez', tone: 'muted' },
+              { type: 'span', lane: 'stack', from: 2, to: 2.9, label: 'then()', tone: 'info' },
+              { type: 'span', lane: 'micro', from: 2.9, to: 4, label: 'C na fila', tone: 'violet' },
+              { type: 'span', lane: 'stack', from: 3, to: 3.9, label: "log('D')", tone: 'info' },
+              { type: 'dot', lane: 'out', at: 3.9, label: 'D', tone: 'ok' },
+              { type: 'msg', from: 'micro', to: 'stack', at: 4, at2: 4.1, label: 'pilha vazia', tone: 'violet' },
+              { type: 'span', lane: 'stack', from: 4.1, to: 4.9, label: 'callback C', tone: 'violet' },
+              { type: 'dot', lane: 'out', at: 4.9, label: 'C', tone: 'ok' },
+              { type: 'msg', from: 'timers', to: 'stack', at: 5, at2: 5.1, label: 'agora o timer', tone: 'warn' },
+              { type: 'span', lane: 'stack', from: 5.1, to: 5.9, label: 'callback B', tone: 'warn' },
+              { type: 'dot', lane: 'out', at: 5.9, label: 'B', tone: 'ok' }
+            ]
+          }
+        },
+        {
           tag: 'trade', label: 'CPU bloqueia', title: 'Ótimo para I/O, cuidado com CPU',
           text: '<p>Esse modelo torna o Node.js eficiente para aplicações <strong>I/O-bound</strong>. Mas uma tarefa intensiva em CPU ocupa a call stack e nenhum callback consegue rodar.</p><p>A solução para isso está na lição de <a href="#worker-threads">Worker Threads</a>.</p>',
           scene: {
@@ -95,6 +124,7 @@ console.log('D');`
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e6'] }
         }
       ],
+      quiz: { q: 'Qual a ordem dos logs? console.log(1); setTimeout(() => console.log(2), 0); queueMicrotask(() => console.log(3)); console.log(4);', options: ['1, 2, 3, 4', '1, 4, 3, 2', '1, 4, 2, 3', '1, 3, 4, 2'], answer: 1, why: 'Primeiro todo o código síncrono (1 e 4). Com a pilha vazia, o Event Loop esvazia as microtasks (3) e só então roda o timer (2), mesmo com 0 ms.' },
       answer: 'O Node.js executa JavaScript em uma thread principal e utiliza o Event Loop, o sistema operacional e a libuv para lidar com operações assíncronas. Isso torna o Node.js eficiente para aplicações I/O-bound, mas tarefas intensivas em CPU podem bloquear o Event Loop.',
       deep: [
         { type: 'note', tone: 'yellow', title: 'Por que C antes de B?', html: 'O código síncrono executa primeiro. Depois são processadas as microtasks, como callbacks de Promises, antes do callback do timer.' }
@@ -133,7 +163,7 @@ console.log('D');`
       steps: [
         {
           tag: 'conceito', label: 'Single thread?', title: 'O Node.js é realmente single thread?',
-          text: '<p>O JavaScript normalmente executa em <strong>uma thread principal</strong> por instância do runtime.</p><p>Mas o Node.js também utiliza <strong>threads auxiliares</strong> e mecanismos assíncronos do sistema operacional para o I/O.</p>',
+          text: '<p>O JavaScript normalmente executa em <strong>uma thread principal</strong> por instância do runtime.</p><p>Mas o Node.js também utiliza <strong>threads auxiliares</strong> e mecanismos assíncronos do sistema operacional para o I/O.</p><p>No diagrama, todas as requisições chegam à mesma <strong>thread principal</strong>.</p>',
           scene: { type: 'diagram', on: ['req', 'main'], flow: ['e1'], badges: { main: 'executa o JavaScript' } }
         },
         {
@@ -165,7 +195,7 @@ console.log('D');`
         },
         {
           tag: 'problema', label: 'Fila parada', title: 'As outras requisições ficam esperando',
-          text: '<p>A thread principal está ocupada calculando. As requisições novas chegam, mas o Event Loop não consegue atendê-las até o cálculo terminar.</p>',
+          text: '<p>A thread principal está ocupada calculando. As requisições novas chegam, mas o Event Loop não consegue atendê-las até o cálculo terminar.</p><p>A seta de Requisições até a thread principal ficou vermelha: nada entra enquanto o <code>for</code> roda.</p>',
           scene: { type: 'diagram', on: ['req', 'main'], fail: ['e1'], bad: ['main'], badges: { main: 'ocupada no for' } }
         },
         {
@@ -187,8 +217,35 @@ worker.on('error', console.error);`
           }
         },
         {
+          tag: 'comparar', label: 'Linha do tempo', title: 'Sem Worker vs. com Worker',
+          text: '<p>As mesmas três requisições chegam nos dois cenários.</p><p><strong>Sem Worker</strong>, a thread principal passa 8 s no loop e o <code>/health</code> só responde no fim. <strong>Com Worker</strong>, o cálculo vai para outra thread e as rotas leves respondem na hora.</p>',
+          scene: {
+            type: 'seq', tmax: 9, unit: 's', ticks: [0, 2, 4, 6, 8],
+            lanes: [
+              { id: 'req', label: 'Requisições', sub: 'chegando' },
+              { id: 'm1', label: 'Sem Worker', sub: 'thread principal' },
+              { id: 'm2', label: 'Com Worker', sub: 'thread principal' },
+              { id: 'w', label: 'Worker 1', sub: 'outra thread' }
+            ],
+            items: [
+              { type: 'dot', lane: 'req', at: 0.2, label: '/heavy', tone: 'info' },
+              { type: 'dot', lane: 'req', at: 1, label: '/health', tone: 'info' },
+              { type: 'dot', lane: 'req', at: 3, label: '/users', tone: 'info' },
+              { type: 'span', lane: 'm1', from: 0.2, to: 8, label: 'loop pesado: ninguém responde', tone: 'err' },
+              { type: 'dot', lane: 'm1', at: 8.4, label: '/health só agora', tone: 'warn' },
+              { type: 'span', lane: 'm2', from: 0.2, to: 0.7, label: '', tone: 'info' },
+              { type: 'msg', from: 'm2', to: 'w', at: 0.7, at2: 0.9, label: 'workerData', tone: 'violet' },
+              { type: 'span', lane: 'w', from: 0.9, to: 7.8, label: 'calcula em paralelo', tone: 'violet' },
+              { type: 'dot', lane: 'm2', at: 1.2, label: '/health ok', tone: 'ok' },
+              { type: 'dot', lane: 'm2', at: 3.2, label: '/users ok', tone: 'ok' },
+              { type: 'msg', from: 'w', to: 'm2', at: 7.8, at2: 8, label: 'message', tone: 'violet' },
+              { type: 'dot', lane: 'm2', at: 8.2, label: '/heavy ok', tone: 'ok' }
+            ]
+          }
+        },
+        {
           tag: 'tecnica', label: 'Pool', title: 'Em produção, use um pool de workers',
-          text: '<p>Criar uma nova thread para cada requisição também custa caro. Em produção, normalmente se utiliza um <strong>pool de workers</strong> reaproveitados.</p><p>A thread principal só distribui o trabalho e recebe os resultados.</p>',
+          text: '<p>Criar uma nova thread para cada requisição também custa caro. Em produção, normalmente se utiliza um <strong>pool de workers</strong> reaproveitados.</p><p>A thread principal só distribui o trabalho e recebe os resultados.</p><p>Veja as setas saindo da thread principal para os workers e o resultado voltando do Worker 3.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'], good: ['main'], badges: { main: 'livre para I/O' } }
         },
         {
@@ -203,6 +260,7 @@ worker.on('error', console.error);`
           }
         }
       ],
+      quiz: { q: 'Uma rota gera relatórios em PDF com cálculo pesado e, enquanto ela roda, o health check do servidor para de responder. Qual a melhor correção?', options: ['Trocar as chamadas por async/await', 'Mover o cálculo para um pool de Worker Threads ou um worker de background', 'Aumentar o timeout do health check', 'Usar Promise.all no cálculo'], answer: 1, why: 'O problema é CPU-bound: o cálculo ocupa a thread principal. async/await e Promise.all não tiram trabalho de CPU da thread; só outra thread ou outro processo resolve.' },
       answer: 'O Node.js é especialmente eficiente para operações I/O-bound. Para tarefas CPU-bound, utilizaria Worker Threads, processos separados ou workers de background, evitando bloquear a thread principal e prejudicar outras requisições.'
     },
 
@@ -243,6 +301,31 @@ const products = await getProducts();`
           }
         },
         {
+          tag: 'comparar', label: 'Linha do tempo', title: '6 s contra 2 s, lado a lado',
+          text: '<p>As três faixas de cima são o código com <code>await</code> em sequência: cada chamada só começa quando a anterior termina.</p><p>As três de baixo são o <code>Promise.all</code>: as três saem juntas e a resposta chega no tempo da mais lenta.</p>',
+          scene: {
+            type: 'seq', tmax: 6.5, unit: 's', ticks: [0, 2, 4, 6], note: 'sequencial termina em 6 s · Promise.all em 2 s',
+            lanes: [
+              { id: 's1', label: 'getUsers()', sub: 'sequencial' },
+              { id: 's2', label: 'getOrders()', sub: 'sequencial' },
+              { id: 's3', label: 'getProducts()', sub: 'sequencial' },
+              { id: 'p1', label: 'getUsers()', sub: 'Promise.all' },
+              { id: 'p2', label: 'getOrders()', sub: 'Promise.all' },
+              { id: 'p3', label: 'getProducts()', sub: 'Promise.all' }
+            ],
+            items: [
+              { type: 'span', lane: 's1', from: 0, to: 2, label: '2 s', tone: 'warn' },
+              { type: 'span', lane: 's2', from: 2, to: 4, label: '2 s', tone: 'warn' },
+              { type: 'span', lane: 's3', from: 4, to: 6, label: '2 s', tone: 'warn' },
+              { type: 'dot', lane: 's3', at: 6.2, label: 'resposta', tone: 'err' },
+              { type: 'span', lane: 'p1', from: 0, to: 2, label: '2 s', tone: 'info' },
+              { type: 'span', lane: 'p2', from: 0, to: 2, label: '2 s', tone: 'info' },
+              { type: 'span', lane: 'p3', from: 0, to: 2, label: '2 s', tone: 'info' },
+              { type: 'dot', lane: 'p3', at: 2.2, label: 'resposta', tone: 'ok' }
+            ]
+          }
+        },
+        {
           tag: 'tecnica', label: 'Tempo', title: 'Comparação de tempo de execução',
           text: '<p>Exemplo hipotético em que cada chamada leva dois segundos e pode executar independentemente.</p><p>Sequencial: 6 s. <code>Promise.all</code>: 2 s, o tempo da chamada mais lenta.</p>',
           scene: { type: 'widget', name: 'promiseTiming' }
@@ -257,6 +340,28 @@ const products = await getProducts();`
               ['Promise.allSettled', 'Aguarda todas, incluindo as que falharam'],
               ['Promise.race', 'Retorna o primeiro resultado ou rejeição'],
               ['Promise.any', 'Retorna a primeira resolução bem-sucedida']
+            ]
+          }
+        },
+        {
+          tag: 'problema', label: 'Uma falha', title: 'E se uma das três falhar?',
+          text: '<p><code>getOrders()</code> falha em 0,8 s. O <code>Promise.all</code> <strong>rejeita na hora</strong> e o seu <code>catch</code> roda.</p><p>Mas repare nas outras faixas: <code>getUsers()</code> e <code>getProducts()</code> continuam até o fim. O resultado delas só é descartado.</p>',
+          scene: {
+            type: 'seq', tmax: 2.5, unit: 's', ticks: [0, 0.5, 1, 1.5, 2], note: 'rejeitou em 0,8 s, mas as outras chamadas seguiram rodando',
+            lanes: [
+              { id: 'u', label: 'getUsers()', sub: 'continua' },
+              { id: 'o', label: 'getOrders()', sub: 'falha' },
+              { id: 'p', label: 'getProducts()', sub: 'continua' },
+              { id: 'all', label: 'Promise.all', sub: 'seu await' }
+            ],
+            items: [
+              { type: 'span', lane: 'u', from: 0, to: 2, label: 'segue rodando', tone: 'muted' },
+              { type: 'span', lane: 'o', from: 0, to: 0.8, label: 'erro', tone: 'err' },
+              { type: 'span', lane: 'p', from: 0, to: 2, label: 'segue rodando', tone: 'muted' },
+              { type: 'msg', from: 'o', to: 'all', at: 0.8, at2: 0.9, label: 'rejeita', tone: 'err' },
+              { type: 'dot', lane: 'all', at: 0.95, label: 'catch roda', tone: 'err' },
+              { type: 'dot', lane: 'u', at: 2.1, label: 'ignorado', tone: 'muted' },
+              { type: 'dot', lane: 'p', at: 2.1, label: 'ignorado', tone: 'muted' }
             ]
           }
         },
@@ -281,6 +386,7 @@ const products = await getProducts();`
           }
         }
       ],
+      quiz: { q: 'Você monta um dashboard com 5 widgets vindos de APIs diferentes. Se uma API falhar, os outros 4 widgets devem aparecer mesmo assim. O que usar?', options: ['Promise.all', 'Promise.allSettled', 'Promise.race', 'await em sequência'], answer: 1, why: 'Promise.allSettled espera todas e devolve o status de cada uma, então dá para mostrar os widgets que deram certo. Promise.all rejeitaria tudo na primeira falha.' },
       answer: 'Utilizaria Promise.all para operações independentes quando preciso de todos os resultados. Utilizaria Promise.allSettled quando falhas individuais são aceitáveis. Para grandes volumes, controlaria a concorrência para evitar sobrecarregar o banco ou serviços externos.'
     },
 
@@ -322,7 +428,7 @@ const products = await getProducts();`
         },
         {
           tag: 'conceito', label: 'Em partes', title: 'Streams processam em partes',
-          text: '<p><strong>Streams</strong> permitem processar dados em pedaços (chunks), sem carregar todo o conteúdo na memória.</p><p>Cada etapa recebe um pedaço, faz sua parte e passa adiante.</p>',
+          text: '<p><strong>Streams</strong> permitem processar dados em pedaços (chunks), sem carregar todo o conteúdo na memória.</p><p>Cada etapa recebe um pedaço, faz sua parte e passa adiante.</p><p>Acompanhe os chunks saindo de <strong>data.csv</strong> e chegando em lote ao PostgreSQL.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], badges: { file: 'lido aos poucos' } }
         },
         {
@@ -355,7 +461,7 @@ await pipeline(
         },
         {
           tag: 'tecnica', label: 'Backpressure', title: 'Backpressure: o consumidor dita o ritmo',
-          text: '<p><strong>Backpressure</strong> é o mecanismo que controla a velocidade do fluxo quando o consumidor não consegue processar os dados na mesma velocidade que o produtor.</p><p>Se o banco está lento, a leitura do arquivo pausa até o writer liberar espaço.</p>',
+          text: '<p><strong>Backpressure</strong> é o mecanismo que controla a velocidade do fluxo quando o consumidor não consegue processar os dados na mesma velocidade que o produtor.</p><p>Se o banco está lento, a leitura do arquivo pausa até o writer liberar espaço.</p><p>A seta entre csvParser e Batch Writer está vermelha: é o writer pedindo pausa.</p>',
           scene: { type: 'diagram', on: ['file', 'parser', 'writer'], flow: ['e1'], fail: ['e2'], badges: { writer: 'buffer cheio: pausa' } }
         },
         {
@@ -364,6 +470,7 @@ await pipeline(
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], good: ['db'], badges: { db: 'inserções em lote' } }
         }
       ],
+      quiz: { q: 'Um job lê um CSV de 5 GB e o processo morre por falta de memória no readFile. Qual abordagem resolve?', options: ['Aumentar a memória do container', 'createReadStream + pipeline com inserções em lote, respeitando o backpressure', 'Ler o arquivo com Promise.all em partes', 'Converter o CSV para JSON antes de ler'], answer: 1, why: 'Com Streams o arquivo é lido em pedaços e o backpressure pausa a leitura quando o banco está lento. Mais memória só adia o problema para o próximo arquivo maior.' },
       answer: 'Utilizaria Streams para processar arquivos grandes com consumo controlado de memória. Combinaria o pipeline com backpressure e inserções em lote no banco para manter o processamento eficiente.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lição relacionada', html: 'Veja o cenário completo de importação em <a href="#upload-arquivos">Upload e processamento de arquivos</a>.' }
@@ -397,7 +504,7 @@ await pipeline(
       steps: [
         {
           tag: 'conceito', label: 'O que é', title: 'Memória que nunca volta',
-          text: '<p><strong>Memory Leak</strong> acontece quando objetos que não são mais necessários continuam referenciados na memória, impedindo que o <strong>Garbage Collector</strong> os libere.</p>',
+          text: '<p><strong>Memory Leak</strong> acontece quando objetos que não são mais necessários continuam referenciados na memória, impedindo que o <strong>Garbage Collector</strong> os libere.</p><p>No diagrama, a seta do Garbage Collector até <code>requests[]</code> está bloqueada.</p>',
           scene: { type: 'diagram', on: ['arr', 'gc'], fail: ['e2'], badges: { arr: 'ainda referenciado' } }
         },
         {
@@ -415,7 +522,7 @@ app.get('/users', (req, res) => {
         },
         {
           tag: 'problema', label: 'Efeito', title: 'O heap cresce a cada chamada',
-          text: '<p>Enquanto <code>requests</code> existir, cada <code>req</code> continua alcançável. O GC não pode coletar nada disso.</p><p>O processo consome cada vez mais memória até ficar lento ou ser derrubado.</p>',
+          text: '<p>Enquanto <code>requests</code> existir, cada <code>req</code> continua alcançável. O GC não pode coletar nada disso.</p><p>O processo consome cada vez mais memória até ficar lento ou ser derrubado.</p><p>Repare: a rota continua empurrando para <code>requests[]</code> e o GC continua barrado.</p>',
           scene: { type: 'diagram', flow: ['e1'], fail: ['e2'], bad: ['arr'], badges: { arr: 'cresce sem parar' } }
         },
         {
@@ -467,6 +574,7 @@ app.get('/users', (req, res) => {
           }
         }
       ],
+      quiz: { q: 'O heap do seu serviço sobe a cada hora e nunca volta a cair depois do GC. Qual destes trechos é o suspeito mais provável?', options: ['Uma consulta SQL lenta', 'Um Map global usado como cache que só recebe set e nunca expira', 'Uma variável local dentro da rota', 'Um setTimeout que roda uma única vez'], answer: 1, why: 'Um cache sem limite mantém referências para sempre, então o GC não consegue liberar nada. Variáveis locais e timers que rodam uma vez são coletados normalmente.' },
       answer: 'Monitoraria o crescimento do heap ao longo do tempo e utilizaria heap snapshots para identificar referências que impedem a coleta de objetos. Revisaria especialmente caches, listeners, closures e estruturas globais.'
     },
 
@@ -501,7 +609,7 @@ app.get('/users', (req, res) => {
       steps: [
         {
           tag: 'problema', label: 'Acoplamento', title: 'O serviço cria a própria dependência',
-          text: '<p>Quando a classe instancia o gateway por conta própria, ela fica <strong>diretamente acoplada</strong> ao Pagar.me.</p><p>Trocar de gateway ou testar sem fazer cobranças reais vira um problema.</p>',
+          text: '<p>Quando a classe instancia o gateway por conta própria, ela fica <strong>diretamente acoplada</strong> ao Pagar.me.</p><p>Trocar de gateway ou testar sem fazer cobranças reais vira um problema.</p><p>A seta vermelha <code>new</code> liga o serviço direto ao PagarmeGateway.</p>',
           scene: { type: 'diagram', on: ['svc', 'pg'], fail: ['e0'], badges: { svc: 'acoplado' } }
         },
         {
@@ -536,12 +644,12 @@ class PaymentService {
         },
         {
           tag: 'tecnica', label: 'Produção', title: 'Em produção, injete o gateway real',
-          text: '<p>Quem monta o serviço decide a implementação:</p><p><code>new PaymentService(new PagarmeGateway())</code></p><p>A regra de negócio não muda quando o gateway muda.</p>',
+          text: '<p>Quem monta o serviço decide a implementação:</p><p><code>new PaymentService(new PagarmeGateway())</code></p><p>A regra de negócio não muda quando o gateway muda. No diagrama, o serviço só enxerga a interface <strong>PaymentGateway</strong>.</p>',
           scene: { type: 'diagram', on: ['svc', 'iface', 'pg'], flow: ['e1', 'e2'] }
         },
         {
           tag: 'tecnica', label: 'Testes', title: 'Nos testes, injete um mock',
-          text: '<p>Podemos utilizar outro gateway e até uma implementação <strong>mock</strong> nos testes. Nenhuma cobrança real, nenhuma chamada de rede.</p>',
+          text: '<p>Podemos utilizar outro gateway e até uma implementação <strong>mock</strong> nos testes. Nenhuma cobrança real, nenhuma chamada de rede.</p><p>O caminho aceso agora passa pela interface e chega ao <strong>MockGateway</strong>.</p>',
           scene: { type: 'diagram', on: ['svc', 'iface', 'mock'], flow: ['e1', 'e3'], good: ['mock'] }
         },
         {
@@ -554,6 +662,7 @@ class PaymentService {
           }
         }
       ],
+      quiz: { q: 'Seus testes do PaymentService fazem cobranças reais porque a classe faz new PagarmeGateway() por dentro. O que muda com injeção de dependência?', options: ['Nada, é só outra forma de escrever o mesmo código', 'O serviço recebe um PaymentGateway pelo construtor e o teste passa um mock', 'O teste precisa desligar a internet', 'O gateway vira uma variável global'], answer: 1, why: 'Com DI o serviço depende do contrato, não da implementação. Em produção você injeta o gateway real; no teste, um mock que não faz chamadas de rede.' },
       answer: 'Utilizo injeção de dependência para reduzir acoplamento e facilitar testes. Dessa forma, as regras de negócio não dependem diretamente de implementações específicas de banco, gateways ou serviços externos.',
       deep: [
         {
@@ -631,7 +740,7 @@ class PaymentService {
         },
         {
           tag: 'solucao', label: 'Centralizar', title: 'Um middleware global trata tudo',
-          text: '<p>Um <strong>middleware global</strong> intercepta os erros, registra os detalhes internamente e retorna uma resposta padronizada ao cliente.</p>',
+          text: '<p>Um <strong>middleware global</strong> intercepta os erros, registra os detalhes internamente e retorna uma resposta padronizada ao cliente.</p><p>Siga o erro do Controller até o middleware: dele saem duas setas, uma para os logs e outra para o cliente.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'] }
         },
         {
@@ -652,7 +761,7 @@ class PaymentService {
         },
         {
           tag: 'pegadinha', label: 'Não exponha', title: 'Stack trace é só para o log',
-          text: '<p>Evite expor <strong>stack traces</strong> ou informações sensíveis na resposta. Elas revelam estrutura interna, bibliotecas e caminhos de arquivos.</p>',
+          text: '<p>Evite expor <strong>stack traces</strong> ou informações sensíveis na resposta. Elas revelam estrutura interna, bibliotecas e caminhos de arquivos.</p><p>Repare nas etiquetas: o stack trace fica nos Logs, o Cliente recebe só código e mensagem.</p>',
           scene: { type: 'diagram', on: ['mw', 'log', 'cli'], flow: ['e2', 'e3'], badges: { log: 'stack trace aqui', cli: 'só código e mensagem' } }
         },
         {
@@ -668,6 +777,7 @@ class PaymentService {
           }
         }
       ],
+      quiz: { q: 'O cliente tenta comprar um produto sem estoque. Qual resposta faz mais sentido?', options: ['500 com o stack trace para ajudar a depurar', '409 com uma mensagem clara, e o detalhe técnico só no log', '200 com { ok: false }', '404 porque o estoque não foi encontrado'], answer: 1, why: 'Estoque insuficiente é um erro de negócio esperado e um conflito de estado (409). Stack trace nunca vai para o cliente: ele fica no log estruturado.' },
       answer: 'Centralizaria o tratamento de erros em um middleware ou exception filter, separando erros de domínio de erros inesperados. Utilizaria respostas padronizadas, logs estruturados e evitaria expor stack traces ou informações sensíveis.'
     }
   ]
@@ -714,7 +824,7 @@ COURSE.add({
       steps: [
         {
           tag: 'problema', label: 'Meia operação', title: 'Debitou, mas não creditou',
-          text: '<p>Exemplo: transferência bancária de R$ 100. O débito na conta 1 funcionou, mas o crédito na conta 2 falhou.</p><p>Sem transação, o dinheiro simplesmente some.</p>',
+          text: '<p>Exemplo: transferência bancária de R$ 100. O débito na conta 1 funcionou, mas o crédito na conta 2 falhou.</p><p>Sem transação, o dinheiro simplesmente some.</p><p>No diagrama, a seta para a Conta 1 passou, mas a da Conta 2 está vermelha.</p>',
           scene: { type: 'diagram', on: ['app', 'c1', 'c2'], flow: ['e1'], fail: ['e2'], bad: ['c1'], badges: { c1: 'debitou', c2: 'falhou' } }
         },
         {
@@ -738,7 +848,7 @@ COMMIT;`
         },
         {
           tag: 'tecnica', label: 'Tudo ou nada', title: 'As duas alterações viram uma só',
-          text: '<p>Ou as duas alterações são confirmadas juntas no <code>COMMIT</code>, ou nenhuma delas acontece. Não existe estado intermediário visível para fora.</p>',
+          text: '<p>Ou as duas alterações são confirmadas juntas no <code>COMMIT</code>, ou nenhuma delas acontece. Não existe estado intermediário visível para fora.</p><p>As duas setas agora chegam juntas à <strong>Confirmação</strong>.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'], good: ['ok'], badges: { ok: 'tudo ou nada' } }
         },
         {
@@ -782,6 +892,7 @@ COMMIT;`
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         }
       ],
+      quiz: { q: 'Na transferência, o débito da conta 1 funcionou e o crédito da conta 2 falhou. Com BEGIN/COMMIT, o que acontece?', options: ['O débito fica salvo e o crédito é refeito depois', 'As duas alterações são desfeitas: tudo ou nada', 'O banco salva o débito e marca o crédito como pendente', 'Depende do nível de isolamento'], answer: 1, why: 'Atomicidade: se qualquer parte falha, a transação inteira é revertida. O nível de isolamento trata de concorrência entre transações, não de falha parcial.' },
       answer: 'Utilizaria transações para operações que precisam manter consistência entre múltiplas alterações. Escolheria o nível de isolamento conforme as garantias necessárias, considerando o impacto em concorrência e performance.'
     },
 
@@ -853,7 +964,7 @@ ON users(email);`
         },
         {
           tag: 'tecnica', label: 'Árvore', title: 'Com índice: poucos saltos',
-          text: '<p>Representação simplificada de um índice baseado em árvore. A busca desce da raiz até a folha certa, descartando metade dos dados a cada nível.</p>',
+          text: '<p>Representação simplificada de um índice baseado em árvore. A busca desce da raiz até a folha certa, descartando metade dos dados a cada nível.</p><p>Siga o caminho aceso: Raiz → n–z → u–z. Três saltos em vez de milhões de linhas.</p>',
           scene: { type: 'diagram', on: ['root', 'n2', 'l4'], flow: ['e2', 'e6'], good: ['l4'], badges: { l4: 'encontrado' } }
         },
         {
@@ -890,6 +1001,7 @@ WHERE user_id = 123;`
           scene: { type: 'diagram', flow: ['e2', 'e6'], badges: { root: 'EXPLAIN ANALYZE' } }
         }
       ],
+      quiz: { q: 'Existe o índice (user_id, status) em orders. Qual consulta NÃO aproveita bem esse índice?', options: ['WHERE user_id = 10', 'WHERE user_id = 10 AND status = \'paid\'', 'WHERE status = \'paid\'', 'WHERE user_id = 10 ORDER BY status'], answer: 2, why: 'Num índice composto, a primeira coluna é a porta de entrada. Filtrar só por status pula a primeira coluna, então o índice ajuda pouco ou nada.' },
       answer: 'Criaria índices com base nos padrões de consulta da aplicação, principalmente filtros, joins e ordenações. Utilizaria EXPLAIN ANALYZE para verificar o plano de execução e evitaria adicionar índices desnecessários pelo impacto nas operações de escrita.'
     },
 
@@ -923,23 +1035,33 @@ WHERE user_id = 123;`
       steps: [
         {
           tag: 'conceito', label: 'Locks', title: 'Cada transação trava um registro',
-          text: '<p>A transação A trava o registro 1. Ao mesmo tempo, a transação B trava o registro 2. Até aqui, tudo normal.</p>',
+          text: '<p>A transação A trava o registro 1. Ao mesmo tempo, a transação B trava o registro 2. Até aqui, tudo normal.</p><p>As duas setas acesas são os locks que cada uma já possui.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2'] }
         },
         {
           tag: 'problema', label: 'Ciclo', title: 'Uma espera pela outra',
-          text: '<p>Agora A precisa do registro 2, que está com B. E B precisa do registro 1, que está com A.</p><p><strong>Deadlock</strong> acontece quando duas ou mais transações ficam aguardando recursos bloqueados umas pelas outras.</p>',
+          text: '<p>Agora A precisa do registro 2, que está com B. E B precisa do registro 1, que está com A.</p><p><strong>Deadlock</strong> acontece quando duas ou mais transações ficam aguardando recursos bloqueados umas pelas outras.</p><p>As setas vermelhas de espera se cruzam: é o ciclo.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2'], fail: ['e3', 'e4'], bad: ['txa', 'txb'], badges: { txa: 'esperando B', txb: 'esperando A' } }
         },
         {
           tag: 'conceito', label: 'O banco reage', title: 'O banco quebra o ciclo',
-          text: '<p>O banco normalmente detecta o deadlock e <strong>aborta uma das transações</strong>. A outra consegue seguir.</p><p>A aplicação pode tratar o erro e repetir a transação quando for seguro.</p>',
+          text: '<p>O banco normalmente detecta o deadlock e <strong>aborta uma das transações</strong>. A outra consegue seguir.</p><p>A aplicação pode tratar o erro e repetir a transação quando for seguro.</p><p>Na linha do tempo: as duas esperam até o banco detectar o ciclo, abortar B e liberar A. Depois, B tenta de novo.</p>',
           scene: {
-            type: 'flow', items: [
-              { t: 'Detecta o ciclo', s: 'banco de dados', tone: 'violet' },
-              { t: 'Aborta uma', s: 'erro de deadlock', tone: 'rust' },
-              { t: 'A outra segue', s: 'COMMIT', tone: 'green' },
-              { t: 'App repete', s: 'retry controlado', tone: 'orange' }
+            type: 'seq', tmax: 7, unit: 's', ticks: [0, 1, 2, 3, 4, 5, 6, 7], note: 'o banco detecta o ciclo, aborta B, A faz COMMIT e B tenta de novo',
+            lanes: [
+              { id: 'a', label: 'Transação A', sub: 'transfere 1 → 2' },
+              { id: 'b', label: 'Transação B', sub: 'transfere 2 → 1' },
+              { id: 'db', label: 'Banco', sub: 'detector' }
+            ],
+            items: [
+              { type: 'span', lane: 'a', from: 0, to: 1, label: 'lock conta 1', tone: 'ok' },
+              { type: 'span', lane: 'b', from: 0.2, to: 1.2, label: 'lock conta 2', tone: 'violet' },
+              { type: 'span', lane: 'a', from: 1, to: 4, label: 'espera conta 2', tone: 'warn' },
+              { type: 'span', lane: 'b', from: 1.2, to: 4, label: 'espera conta 1', tone: 'warn' },
+              { type: 'dot', lane: 'db', at: 4, label: 'ciclo detectado', tone: 'err' },
+              { type: 'msg', from: 'db', to: 'b', at: 4.1, at2: 4.3, label: 'aborta B', tone: 'err' },
+              { type: 'span', lane: 'a', from: 4.4, to: 5.4, label: 'pega conta 2 e COMMIT', tone: 'ok' },
+              { type: 'span', lane: 'b', from: 5.6, to: 6.8, label: 'retry da transação', tone: 'info' }
             ]
           }
         },
@@ -978,6 +1100,7 @@ COMMIT;`
           scene: { type: 'diagram', flow: ['e1', 'e2'], fail: ['e3', 'e4'] }
         }
       ],
+      quiz: { q: 'Duas transferências simultâneas, 1 → 2 e 2 → 1, travam de vez em quando. Qual mudança evita o deadlock?', options: ['Aumentar o timeout das transações', 'Travar as contas sempre na mesma ordem, por exemplo pelo menor id', 'Fazer a chamada ao gateway dentro da transação', 'Trocar para Read Uncommitted'], answer: 1, why: 'Com a mesma ordem de aquisição, as duas disputam o mesmo primeiro lock: uma espera e a outra termina. Sem ordem cruzada, não existe ciclo.' },
       answer: 'Evitaria deadlocks mantendo uma ordem consistente de aquisição de locks e transações curtas. Também implementaria tratamento de erros e retries controlados para transações abortadas pelo banco.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lição relacionada', html: 'Locks otimistas e pessimistas estão em <a href="#concorrencia">Concorrência</a>.' }
@@ -1026,7 +1149,7 @@ for (const order of orders) {
         },
         {
           tag: 'problema', label: '101 consultas', title: 'São 101 idas ao banco',
-          text: '<p>Uma consulta para buscar os pedidos e outras <strong>100</strong> para buscar os clientes. Cada ida ao banco soma latência de rede.</p>',
+          text: '<p>Uma consulta para buscar os pedidos e outras <strong>100</strong> para buscar os clientes. Cada ida ao banco soma latência de rede.</p><p>No diagrama, além do SELECT dos pedidos, acende a seta dos <strong>100 × SELECT customer</strong>.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2'], bad: ['db'], badges: { db: '101 consultas' } }
         },
         {
@@ -1042,7 +1165,7 @@ ON customers.id = orders.customer_id;`
         },
         {
           tag: 'solucao', label: '1 consulta', title: 'De 101 para 1',
-          text: '<p>Mesmo resultado, uma ida ao banco.</p>',
+          text: '<p>Mesmo resultado, uma ida ao banco. Agora só a seta do <strong>SELECT com JOIN</strong> está acesa.</p>',
           scene: { type: 'diagram', flow: ['e3'], good: ['db'], badges: { db: '1 consulta' } }
         },
         {
@@ -1069,6 +1192,7 @@ ON customers.id = orders.customer_id;`
           scene: { type: 'stats', items: [{ k: 'N+1', v: '101', tone: 'rust' }, { k: 'JOIN', v: '1', tone: 'green' }], caption: 'Consultas para listar 100 pedidos' }
         }
       ],
+      quiz: { q: 'Uma tela lista 50 posts com o nome do autor e o log mostra 51 queries por requisição. Qual a correção?', options: ['Colocar cache Redis em cada getAuthor', 'Buscar os autores com JOIN, eager loading ou uma busca em lote pelos ids', 'Aumentar o pool de conexões', 'Usar Promise.all no loop de getAuthor'], answer: 1, why: 'É N+1: uma query por item. JOIN ou busca em lote trazem tudo em 1 ou 2 queries. Promise.all só dispara as 50 queries ao mesmo tempo, sem reduzir o número.' },
       answer: 'Identificaria consultas N+1 analisando os logs do ORM e as métricas do banco. Resolveria utilizando joins, eager loading ou carregamento em lote, dependendo da estrutura e do volume dos dados.'
     },
 
@@ -1159,6 +1283,7 @@ ON customers.id = orders.customer_id;`
           }
         }
       ],
+      quiz: { q: 'Você vai guardar pagamentos, pedidos e estornos que se relacionam e precisam de consistência forte. Qual escolha você defende?', options: ['MongoDB, porque escala melhor', 'PostgreSQL, pelas transações e relacionamentos com foreign keys', 'Redis como banco principal', 'Tanto faz, todos garantem o mesmo'], answer: 1, why: 'Dados relacionais com regras de consistência pedem um banco relacional. Escolher NoSQL só porque escala melhor é o argumento que o entrevistador quer ver você evitar.' },
       answer: 'Escolheria o banco com base nos requisitos e padrões de acesso. Para pagamentos, pedidos e relacionamentos complexos, PostgreSQL costuma ser uma boa escolha. Para documentos flexíveis e dados naturalmente agregados, avaliaria MongoDB. Não escolheria NoSQL apenas por acreditar que ele escala melhor.'
     },
 
@@ -1224,7 +1349,7 @@ const pool = new Pool({
         },
         {
           tag: 'conceito', label: 'Cada instância', title: 'Cada instância tem seu próprio pool',
-          text: '<p>Um cuidado importante ao escalar horizontalmente é que <strong>cada instância pode possuir seu próprio pool</strong>.</p><p>Três instâncias com <code>max: 20</code> podem abrir até 60 conexões no banco.</p>',
+          text: '<p>Um cuidado importante ao escalar horizontalmente é que <strong>cada instância pode possuir seu próprio pool</strong>.</p><p>Três instâncias com <code>max: 20</code> podem abrir até 60 conexões no banco.</p><p>Repare nas três setas indo direto ao PostgreSQL, cada uma com seu pool.</p>',
           scene: { type: 'diagram', on: ['a1', 'a2', 'a3', 'db'], flow: ['d1', 'd2', 'd3'], badges: { db: 'até 60 conexões' } }
         },
         {
@@ -1234,7 +1359,7 @@ const pool = new Pool({
         },
         {
           tag: 'solucao', label: 'PgBouncer', title: 'Um pool central na frente do banco',
-          text: '<p>Quando muitas instâncias disputam conexões, o <strong>PgBouncer</strong> fica entre a aplicação e o PostgreSQL e reaproveita poucas conexões reais para muitos clientes.</p>',
+          text: '<p>Quando muitas instâncias disputam conexões, o <strong>PgBouncer</strong> fica entre a aplicação e o PostgreSQL e reaproveita poucas conexões reais para muitos clientes.</p><p>Agora as instâncias falam com o PgBouncer, e só ele chega ao banco.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'], good: ['db'], badges: { pgb: 'multiplexa' } }
         },
         {
@@ -1243,6 +1368,7 @@ const pool = new Pool({
           scene: { type: 'stats', items: [{ k: 'Instâncias', v: '5' }, { k: 'Conexões por instância', v: '20' }, { k: 'Total potencial', v: '100', tone: 'orange' }], caption: '5 instâncias × 20 conexões por instância' }
         }
       ],
+      quiz: { q: 'Você escalou de 4 para 12 instâncias, cada uma com pool max: 20, e o PostgreSQL começou a recusar conexões. Por quê?', options: ['O pool fecha conexões cedo demais', '12 × 20 = 240 conexões potenciais, acima do limite do banco', 'O banco não suporta mais de 4 clientes', 'Faltou índice nas tabelas'], answer: 1, why: 'Cada instância tem seu próprio pool, então o total cresce com o número de instâncias. Reduza o pool por instância ou coloque um PgBouncer na frente.' },
       answer: 'Utilizaria Connection Pool para reutilizar conexões e reduzir o overhead. Dimensionaria o tamanho do pool considerando a quantidade de instâncias da aplicação e a capacidade do banco. Avaliaria PgBouncer quando necessário.'
     }
   ]

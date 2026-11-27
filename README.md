@@ -1,6 +1,6 @@
-# Entrevista Full Stack
+# Colinha.dev
 
-Guia interativo para se preparar para entrevistas técnicas de **Node.js, React e React Native**, com foco em System Design.
+Revisão tech para entrevistas de **Node.js, React e React Native**, com foco em System Design.
 
 **Acesse:** https://fabricioallves.github.io/entrevista-fullstack/
 
@@ -8,9 +8,10 @@ Guia interativo para se preparar para entrevistas técnicas de **Node.js, React 
 
 - **4 trilhas**: Frontend (React), Backend (Node.js), Mobile (React Native) e Full Stack (React + Node.js)
 - **2 níveis**: Júnior/Pleno ou Sênior, que mudam as seções e o que o entrevistador espera
-- **69 aulas** com diagramas animados passo a passo, código, tabelas e a resposta de entrevista
+- **69 aulas** com diagramas que se montam passo a passo, linhas do tempo para problemas de concorrência, código, tabelas e a resposta de entrevista
+- **Teste rápido** no fim de cada aula
 - **Simulações interativas**: concorrência no estoque, idempotência, Circuit Breaker, Rate Limiting, cache, Event Loop, lista virtualizada, sincronização offline e mais
-- **Simulado** com 15 flashcards, **resumo rápido** e **plano de estudo**
+- **Simulado** com 23 flashcards (filtrável pela trilha), **resumo rápido** e **plano de estudo**
 
 O progresso fica salvo no navegador (localStorage).
 

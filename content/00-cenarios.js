@@ -57,33 +57,33 @@ COURSE.add({
         },
         {
           tag: 'tecnica', label: 'Entrada', title: 'Load Balancer e API stateless',
-          text: '<p>O Load Balancer distribui as requisições entre várias instâncias da <strong>Checkout API</strong>.</p><p>Como a API é <strong>stateless</strong>, qualquer instância atende qualquer cliente. Para aguentar mais acessos, basta adicionar instâncias: escalabilidade horizontal.</p>',
+          text: '<p>Siga as setas acesas: o Load Balancer recebe a compra do Cliente e distribui as requisições entre várias instâncias da <strong>Checkout API</strong>.</p><p>Como a API é <strong>stateless</strong>, qualquer instância atende qualquer cliente. Para aguentar mais acessos, basta adicionar instâncias: escalabilidade horizontal.</p>',
           scene: { type: 'diagram', on: ['cli', 'lb', 'api1', 'api2'], flow: ['e1', 'e2', 'e3'], badges: { cli: 'POST /checkout' } }
         },
         {
           tag: 'solucao', label: 'Gravar', title: 'Uma transação para pedido, chave e evento',
-          text: '<p>A API grava numa <strong>única transação</strong>: o pedido, a <code>Idempotency-Key</code> com constraint única e o evento na tabela <strong>outbox</strong>.</p><p>Se o cliente clicar duas vezes, a segunda requisição bate na constraint e recebe a resposta da primeira. Nada é cobrado em dobro.</p>',
+          text: '<p>Repare na seta da Checkout API até o PostgreSQL: a API grava numa <strong>única transação</strong>: o pedido, a <code>Idempotency-Key</code> com constraint única e o evento na tabela <strong>outbox</strong>.</p><p>Se o cliente clicar duas vezes, a segunda requisição bate na constraint e recebe a resposta da primeira. Nada é cobrado em dobro.</p>',
           scene: { type: 'diagram', on: ['api2', 'db'], flow: ['e4'], badges: { db: 'UNIQUE (idempotency_key)' } }
         },
         {
           tag: 'tecnica', label: 'Fila', title: 'Processamento assíncrono do pagamento',
-          text: '<p>Um processo lê a outbox e publica o evento na <strong>fila</strong>. O <strong>Payment Worker</strong> consome e chama o gateway.</p><p>A API responde rápido ("pedido recebido") e o pagamento acontece fora da requisição HTTP. Cada parte escala de forma independente.</p>',
+          text: '<p>Agora a história sai do banco: siga a seta do PostgreSQL até a Fila SQS e dela até o Payment Worker. Um processo lê a outbox e publica o evento na <strong>fila</strong>. O <strong>Payment Worker</strong> consome e chama o gateway.</p><p>A API responde rápido ("pedido recebido") e o pagamento acontece fora da requisição HTTP. Cada parte escala de forma independente.</p>',
           scene: { type: 'diagram', on: ['db', 'queue', 'worker'], flow: ['e5', 'e6'], badges: { queue: 'evento da outbox' } }
         },
         {
           tag: 'problema', label: 'Gateway cai', title: 'E se o gateway ficar indisponível?',
-          text: '<p>O worker aplica <strong>timeout</strong>, <strong>retry com exponential backoff</strong> e um <strong>Circuit Breaker</strong> para não insistir numa dependência fora do ar.</p><p>A mesma <code>Idempotency-Key</code> é enviada ao gateway. Se a cobrança aconteceu mas a resposta se perdeu, o retry não cobra de novo.</p>',
+          text: '<p>A seta vermelha entre o Payment Worker e o Gateway é a chamada que falhou. O worker aplica <strong>timeout</strong>, <strong>retry com exponential backoff</strong> e um <strong>Circuit Breaker</strong> para não insistir numa dependência fora do ar.</p><p>A mesma <code>Idempotency-Key</code> é enviada ao gateway. Se a cobrança aconteceu mas a resposta se perdeu, o retry não cobra de novo.</p>',
           tip: { title: 'Atenção', text: 'Quando o resultado é incerto, o backend precisa recuperar ou reconciliar a transação no gateway, sem gerar outra cobrança.' },
           scene: { type: 'diagram', on: ['worker', 'gw'], fail: ['e7'], badges: { gw: '503 · timeout' } }
         },
         {
           tag: 'solucao', label: 'DLQ', title: 'Falha persistente vai para a DLQ',
-          text: '<p>Depois do limite de tentativas, a mensagem vai para a <strong>Dead Letter Queue</strong> em vez de ficar em loop infinito.</p><p>Um alerta avisa o time, que investiga os logs, corrige e reprocessa de forma controlada.</p>',
+          text: '<p>Repare na seta tracejada da Fila SQS até a DLQ: depois do limite de tentativas, a mensagem vai para a <strong>Dead Letter Queue</strong> em vez de ficar em loop infinito.</p><p>Um alerta avisa o time, que investiga os logs, corrige e reprocessa de forma controlada.</p>',
           scene: { type: 'diagram', on: ['queue', 'dlq'], flow: ['e9'], badges: { dlq: 'alerta no CloudWatch' } }
         },
         {
           tag: 'tecnica', label: 'Webhook', title: 'Confirmação por webhook, sem duplicar',
-          text: '<p>O gateway avisa o resultado por <strong>webhook</strong>, que chega pelo Load Balancer como qualquer requisição.</p><p>Gateways podem enviar o mesmo evento várias vezes. A API grava o <strong>ID do evento com constraint UNIQUE</strong> na mesma transação que atualiza o status do pedido.</p>',
+          text: '<p>Siga o caminho de volta, do Gateway ao Load Balancer e daí à API e ao banco. O gateway avisa o resultado por <strong>webhook</strong>, que chega pelo Load Balancer como qualquer requisição.</p><p>Gateways podem enviar o mesmo evento várias vezes. A API grava o <strong>ID do evento com constraint UNIQUE</strong> na mesma transação que atualiza o status do pedido.</p>',
           scene: { type: 'diagram', on: ['gw', 'lb', 'api2', 'db'], flow: ['e8', 'e3', 'e4'], badges: { db: 'event_id UNIQUE' } }
         },
         {
@@ -108,6 +108,7 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['e1', 'e3', 'e4', 'e5', 'e6', 'e7'] }
         }
       ],
+      quiz: { q: "O gateway cobrou, mas a resposta se perdeu por timeout e o worker vai tentar de novo. O que evita a cobrança em dobro?", options: ["Aumentar o timeout do worker para 60 segundos", "Reenviar a cobrança com a mesma Idempotency-Key para o gateway", "Colocar um Circuit Breaker antes do gateway", "Mandar a mensagem direto para a DLQ"], answer: 1, why: "A chave faz o gateway reconhecer que é a mesma cobrança e devolver o resultado original. Timeout maior só adia o problema, e o Circuit Breaker protege de falhas, não de duplicidade." },
       answer: 'Eu utilizaria uma API stateless para permitir escalabilidade horizontal, filas para desacoplar o processamento dos pagamentos e idempotência para garantir que uma mesma compra não seja cobrada duas vezes. Também utilizaria webhooks para atualizar o status do pagamento.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Aprofunde cada peça: <a href="#idempotencia">Idempotência</a>, <a href="#transactional-outbox">Transactional Outbox</a>, <a href="#retry-backoff">Retry e Backoff</a>, <a href="#circuit-breaker">Circuit Breaker</a> e <a href="#dlq">DLQ</a>.' }
@@ -145,12 +146,12 @@ COURSE.add({
       steps: [
         {
           tag: 'problema', label: 'O problema', title: 'Uma unidade, dois compradores',
-          text: '<p>A loja tem <strong>apenas uma unidade</strong> de um produto. Dois clientes clicam em comprar no mesmo instante.</p><p>As duas requisições chegam à API quase juntas, talvez em instâncias diferentes. Só uma pode levar o produto.</p>',
+          text: '<p>Repare nas duas setas chegando à API ao mesmo tempo. A loja tem <strong>apenas uma unidade</strong> de um produto. Dois clientes clicam em comprar no mesmo instante.</p><p>As duas requisições chegam à API quase juntas, talvez em instâncias diferentes. Só uma pode levar o produto.</p>',
           scene: { type: 'diagram', on: ['ca', 'cb', 'api', 'db'], flow: ['ea', 'eb'], badges: { db: 'stock = 1' } }
         },
         {
           tag: 'problema', label: 'Ler e depois gravar', title: 'Consultar e atualizar separadamente',
-          text: '<p>A solução ingênua consulta o estoque e, se houver, atualiza depois. As duas requisições podem ler <code>stock = 1</code> antes que qualquer uma grave.</p><p>Isso é uma <strong>Race Condition</strong>: o resultado depende da ordem de execução.</p>',
+          text: '<p>Olhe a seta da API até o PostgreSQL e as etiquetas dos dois clientes: a solução ingênua consulta o estoque e, se houver, atualiza depois. As duas requisições podem ler <code>stock = 1</code> antes que qualquer uma grave.</p><p>Isso é uma <strong>Race Condition</strong>: o resultado depende da ordem de execução.</p>',
           scene: { type: 'diagram', on: ['ca', 'cb', 'api', 'db'], flow: ['e1'], bad: ['db'], badges: { ca: 'leu stock = 1', cb: 'leu stock = 1' } }
         },
         {
@@ -189,8 +190,24 @@ COMMIT;`,
           }
         },
         {
+          tag: 'tecnica', label: 'Linha do tempo', title: 'O que o banco faz com as duas compras',
+          text: '<p>Leia da esquerda para a direita. A compra A chega primeiro e o <code>UPDATE</code> trava a linha do produto.</p><p>A compra B chega 30 ms depois e <strong>espera o lock</strong>. Quando A confirma, o banco reavalia <code>stock &gt; 0</code> para B, encontra zero e atualiza 0 linhas: sem estoque.</p>',
+          scene: {
+            type: 'seq', unit: 'ms', tmax: 140, note: 'B espera o lock de A e já encontra stock = 0',
+            lanes: [{ id: 'a', label: 'Compra A', sub: 'cliente 1' }, { id: 'b', label: 'Compra B', sub: 'cliente 2' }, { id: 'db', label: 'PostgreSQL', sub: 'linha do produto' }],
+            items: [
+              { type: 'msg', from: 'a', to: 'db', at: 0, at2: 8, label: 'UPDATE … stock > 0', tone: 'info' },
+              { type: 'span', lane: 'db', from: 10, to: 90, label: 'linha travada por A', tone: 'warn' },
+              { type: 'msg', from: 'b', to: 'db', at: 30, at2: 38, label: 'UPDATE … stock > 0', tone: 'info' },
+              { type: 'span', lane: 'b', from: 40, to: 95, label: 'esperando o lock', tone: 'muted' },
+              { type: 'dot', lane: 'a', at: 92, label: '1 linha: pedido criado', tone: 'ok' },
+              { type: 'dot', lane: 'b', at: 112, label: '0 linhas: sem estoque', tone: 'err' }
+            ]
+          }
+        },
+        {
           tag: 'solucao', label: 'Só um vence', title: 'Um pedido, estoque consistente',
-          text: '<p>Somente uma das requisições consegue reservar o último produto. A outra não atualiza nenhum registro e recebe "sem estoque".</p><p>Funciona com várias instâncias da API, porque quem garante a regra é o banco, não a memória do processo.</p>',
+          text: '<p>Agora a seta da API até o PostgreSQL leva o UPDATE condicional. Somente uma das requisições consegue reservar o último produto. A outra não atualiza nenhum registro e recebe "sem estoque".</p><p>Funciona com várias instâncias da API, porque quem garante a regra é o banco, não a memória do processo.</p>',
           scene: { type: 'diagram', on: ['ca', 'cb', 'api', 'db'], flow: ['e2'], good: ['ca'], bad: ['cb'], badges: { ca: '1 linha: pedido criado', cb: '0 linhas: sem estoque', db: 'stock = 0' } }
         },
         {
@@ -214,6 +231,7 @@ COMMIT;`,
           scene: { type: 'diagram', flow: ['ea', 'eb', 'e2'], good: ['db'], badges: { db: 'UPDATE ... AND stock > 0' } }
         }
       ],
+      quiz: { q: "Duas instâncias da API recebem a compra do último item no mesmo milissegundo. Qual implementação garante um único pedido?", options: ["SELECT do estoque e, se for maior que zero, UPDATE em seguida", "Um lock em memória (mutex) dentro do Node.js", "UPDATE ... SET stock = stock - 1 WHERE id = $1 AND stock > 0, na mesma transação do pedido", "Validar o estoque no frontend antes de enviar"], answer: 2, why: "A condição e a escrita acontecem numa única operação no banco, que vale para todas as instâncias. O mutex em memória só protege um processo, e ler-depois-gravar abre a Race Condition." },
       answer: 'Eu evitaria consultar o estoque e posteriormente atualizá-lo em operações independentes, pois isso poderia gerar uma Race Condition. Utilizaria uma atualização atômica dentro de uma transação para garantir a consistência.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja as três estratégias (atômica, lock pessimista e lock otimista) em <a href="#concorrencia">Concorrência</a>, e o conceito em <a href="#race-condition">Race Condition</a>.' }
@@ -277,22 +295,22 @@ COMMIT;`,
         },
         {
           tag: 'tecnica', label: 'Publicar', title: 'A API só publica o evento',
-          text: '<p>A API registra a campanha e publica um evento. A resposta ao usuário sai em milissegundos.</p><p>O tópico (SNS) distribui o mesmo evento para vários consumidores.</p>',
+          text: '<p>Siga a seta da API até o Tópico SNS: a API registra a campanha e publica um evento. A resposta ao usuário sai em milissegundos.</p><p>O tópico (SNS) distribui o mesmo evento para vários consumidores.</p>',
           scene: { type: 'diagram', on: ['app', 'topic'], flow: ['e1'] }
         },
         {
           tag: 'tecnica', label: 'Fila por canal', title: 'Filas independentes por canal',
-          text: '<p>Cada canal tem a sua fila. Se o SMS estiver lento, o e-mail continua saindo.</p><p>Filas independentes permitem <strong>escalar cada canal de notificação separadamente</strong>.</p>',
+          text: '<p>Repare nas três setas saindo do tópico, uma para cada fila. Cada canal tem a sua fila. Se o SMS estiver lento, o e-mail continua saindo.</p><p>Filas independentes permitem <strong>escalar cada canal de notificação separadamente</strong>.</p>',
           scene: { type: 'diagram', on: ['topic', 'qE', 'qS', 'qP'], flow: ['eq1', 'eq2', 'eq3'] }
         },
         {
           tag: 'tecnica', label: 'Workers', title: 'Workers no ritmo do provedor',
-          text: '<p>Os workers consomem as filas respeitando o <strong>Rate Limiting</strong> de cada provedor. Processamento lento se resolve <strong>escalando os workers</strong>.</p><p>Como a entrega é at-least-once, os consumidores são <strong>idempotentes</strong>: a mesma mensagem não gera duas notificações.</p>',
+          text: '<p>Agora cada fila ganha o seu Worker. Os workers consomem as filas respeitando o <strong>Rate Limiting</strong> de cada provedor. Processamento lento se resolve <strong>escalando os workers</strong>.</p><p>Como a entrega é at-least-once, os consumidores são <strong>idempotentes</strong>: a mesma mensagem não gera duas notificações.</p>',
           scene: { type: 'diagram', on: ['qE', 'qS', 'qP', 'wE', 'wS', 'wP'], flow: ['ew1', 'ew2', 'ew3'], badges: { wS: 'limite do provedor' } }
         },
         {
           tag: 'problema', label: 'Falhas', title: 'Falha temporária ou persistente?',
-          text: '<p>Falhas temporárias (503, timeout) voltam para a fila com <strong>retry e backoff</strong>.</p><p>Depois do limite de tentativas, a mensagem vai para a <strong>DLQ</strong>, onde o time investiga e reprocessa.</p>',
+          text: '<p>Repare na seta da Fila push até a DLQ. Falhas temporárias (503, timeout) voltam para a fila com <strong>retry e backoff</strong>.</p><p>Depois do limite de tentativas, a mensagem vai para a <strong>DLQ</strong>, onde o time investiga e reprocessa.</p>',
           scene: { type: 'diagram', on: ['qP', 'wP', 'dlq'], flow: ['ed'], bad: ['wP'], badges: { wP: 'FCM fora do ar', dlq: 'alerta para o time' } }
         },
         {
@@ -316,6 +334,7 @@ COMMIT;`,
           scene: { type: 'diagram', flow: ['e1', 'eq1', 'eq2', 'eq3', 'ew1', 'ew2', 'ew3'] }
         }
       ],
+      quiz: { q: "O provedor de SMS está lento e a fila de SMS acumula. O que acontece com os e-mails nessa arquitetura?", options: ["Também atrasam, porque todos os canais dividem o mesmo worker", "Continuam saindo normalmente, porque cada canal tem sua fila e seus workers", "Vão direto para a DLQ", "Param até o SMS voltar, para manter a ordem"], answer: 1, why: "O fan-out do tópico para filas separadas isola os canais. Um provedor lento só acumula a própria fila, e você escala os workers daquele canal." },
       answer: 'Não faria os disparos de forma síncrona dentro da requisição HTTP. Publicaria os eventos em uma fila e utilizaria workers independentes, permitindo escalar o processamento conforme a demanda e os limites dos provedores.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Aprofunde: <a href="#filas">Filas e mensageria</a>, <a href="#rate-limiting">Rate Limiting</a>, <a href="#retry-backoff">Retry e Backoff</a> e <a href="#dlq">DLQ</a>.' }
@@ -374,17 +393,17 @@ COMMIT;`,
         },
         {
           tag: 'tecnica', label: 'Presigned URL', title: 'A API só gera a URL assinada',
-          text: '<p>O frontend pede uma <strong>Presigned URL</strong>. A API valida o usuário e devolve uma URL temporária com permissão de escrita naquele objeto do S3.</p>',
+          text: '<p>Siga a seta do Frontend até a API: o frontend pede uma <strong>Presigned URL</strong>. A API valida o usuário e devolve uma URL temporária com permissão de escrita naquele objeto do S3.</p>',
           scene: { type: 'diagram', on: ['fe', 'api'], flow: ['e1'], badges: { api: 'URL temporária' } }
         },
         {
           tag: 'solucao', label: 'Upload direto', title: 'O arquivo vai direto para o S3',
-          text: '<p>O navegador envia o arquivo <strong>diretamente ao S3</strong>, sem passar o conteúdo pela API. O S3 foi feito para isso e escala sozinho.</p>',
+          text: '<p>Repare que a seta agora vai do Frontend direto ao S3. O navegador envia o arquivo <strong>diretamente ao S3</strong>, sem passar o conteúdo pela API. O S3 foi feito para isso e escala sozinho.</p>',
           scene: { type: 'diagram', on: ['fe', 's3'], flow: ['eu'] }
         },
         {
           tag: 'tecnica', label: 'Evento e fila', title: 'Upload concluído dispara o processamento',
-          text: '<p>Quando o objeto chega, um evento do S3 publica uma mensagem na <strong>fila</strong>. Um <strong>worker</strong> consome no seu ritmo.</p><p>Processamento assíncrono resolve o timeout HTTP.</p>',
+          text: '<p>Siga as setas do S3 até a Fila SQS e dela até o Worker. Quando o objeto chega, um evento do S3 publica uma mensagem na <strong>fila</strong>. Um <strong>worker</strong> consome no seu ritmo.</p><p>Processamento assíncrono resolve o timeout HTTP.</p>',
           scene: { type: 'diagram', on: ['s3', 'queue', 'worker'], flow: ['es', 'eq'] }
         },
         {
@@ -405,7 +424,7 @@ await pipeline(
         },
         {
           tag: 'solucao', label: 'Progresso', title: 'Progresso visível e sem duplicidade',
-          text: '<p>O worker grava o progresso no banco e o frontend acompanha por <strong>polling, SSE ou WebSocket</strong>.</p><p>Para evitar <strong>importação duplicada</strong>, guarde o <strong>hash do arquivo</strong> com constraint única e use processamento idempotente.</p>',
+          text: '<p>Repare nas setas que chegam ao PostgreSQL: o worker grava o progresso no banco e o frontend acompanha por <strong>polling, SSE ou WebSocket</strong>.</p><p>Para evitar <strong>importação duplicada</strong>, guarde o <strong>hash do arquivo</strong> com constraint única e use processamento idempotente.</p>',
           scene: { type: 'diagram', on: ['fe', 'api', 'db', 'worker'], flow: ['ew', 'ep', 'e1'], badges: { db: 'UNIQUE (file_hash)', fe: '42% importado' } }
         },
         {
@@ -429,6 +448,7 @@ await pipeline(
           scene: { type: 'diagram', flow: ['e1', 'eu', 'es', 'eq', 'ew'] }
         }
       ],
+      quiz: { q: "Por que o frontend envia o CSV de 500 MB direto ao S3 com uma Presigned URL, em vez de passar pela API?", options: ["Porque o S3 valida o conteúdo do CSV automaticamente", "Para a API não segurar 500 MB em memória nem estourar o timeout HTTP", "Porque a API não consegue autenticar o usuário", "Para dispensar a fila de processamento"], answer: 1, why: "A API só assina a URL e o arquivo vai direto ao S3, que foi feito para isso. O processamento continua assíncrono, com evento, fila e worker usando Streams." },
       answer: 'Utilizaria Presigned URLs para que o frontend envie o arquivo diretamente ao S3, sem passar o conteúdo pela API. Posteriormente, um evento acionaria uma fila e um worker processaria o arquivo utilizando Streams e inserções em lote.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Aprofunde: <a href="#streams">Streams</a>, <a href="#filas">Filas e mensageria</a>, <a href="#idempotencia">Idempotência</a> e <a href="#websocket-sse-polling">WebSocket, SSE e Polling</a>.' }
@@ -477,7 +497,7 @@ await pipeline(
         },
         {
           tag: 'tecnica', label: 'WebSocket', title: 'Uma conexão aberta nos dois sentidos',
-          text: '<p><strong>WebSocket</strong> mantém uma conexão persistente e bidirecional. O servidor envia a mensagem assim que ela existe, sem o cliente perguntar.</p>',
+          text: '<p>Siga a seta do Usuário A até o WS Server 1. O <strong>WebSocket</strong> mantém uma conexão persistente e bidirecional. O servidor envia a mensagem assim que ela existe, sem o cliente perguntar.</p>',
           scene: { type: 'diagram', on: ['ua', 'ws1'], flow: ['e1'] }
         },
         {
@@ -487,18 +507,18 @@ await pipeline(
         },
         {
           tag: 'solucao', label: 'Redis Pub/Sub', title: 'Redis Pub/Sub liga as instâncias',
-          text: '<p>A instância 1 publica no canal da sala. Todas as instâncias inscritas recebem e entregam aos seus clientes conectados.</p>',
+          text: '<p>Siga as setas: WS Server 1, Redis Pub/Sub, WS Server 2 e Usuário B. A instância 1 publica no canal da sala. Todas as instâncias inscritas recebem e entregam aos seus clientes conectados.</p>',
           scene: { type: 'diagram', on: ['ws1', 'redis', 'ws2', 'ub'], flow: ['e2', 'e3', 'e4'] }
         },
         {
           tag: 'tecnica', label: 'Persistir', title: 'Histórico no banco',
-          text: '<p>Cada mensagem é gravada no <strong>PostgreSQL</strong> com um <strong>ID único</strong>. O banco guarda o histórico; o Pub/Sub só transporta.</p>',
+          text: '<p>Repare na seta do WS Server 1 até o banco. Cada mensagem é gravada no <strong>PostgreSQL</strong> com um <strong>ID único</strong>. O banco guarda o histórico; o Pub/Sub só transporta.</p>',
           tip: { title: 'Bom saber', text: 'Redis Pub/Sub não guarda mensagens: quem não estava inscrito naquele momento perde. Por isso o histórico fica no banco.' },
           scene: { type: 'diagram', on: ['ws1', 'db'], flow: ['e5'], badges: { db: 'id único por mensagem' } }
         },
         {
           tag: 'solucao', label: 'Offline', title: 'Reconectar e sincronizar',
-          text: '<p>Quando C volta, reconecta com <strong>retry</strong> e pede tudo depois da última mensagem que recebeu. O servidor busca as <strong>pendentes</strong> no banco.</p><p>O <strong>ID único</strong> permite ao cliente descartar mensagens que já tinha.</p>',
+          text: '<p>Siga as setas do Usuário C até o WS Server 2 e dele até o banco. Quando C volta, reconecta com <strong>retry</strong> e pede tudo depois da última mensagem que recebeu. O servidor busca as <strong>pendentes</strong> no banco.</p><p>O <strong>ID único</strong> permite ao cliente descartar mensagens que já tinha.</p>',
           scene: { type: 'diagram', on: ['uc', 'ws2', 'db'], flow: ['e6', 'e7'], badges: { uc: 'última: msg 1041' } }
         },
         {
@@ -522,6 +542,7 @@ await pipeline(
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e5'] }
         }
       ],
+      quiz: { q: "O Usuário A está conectado no WS Server 1 e o B no WS Server 2. Como a mensagem de A chega até B?", options: ["O WS Server 1 abre uma conexão direta com o navegador de B", "B consulta o PostgreSQL a cada segundo", "O Server 1 publica no Redis Pub/Sub e o Server 2, inscrito no canal, entrega para B", "O Load Balancer copia a mensagem para todas as instâncias"], answer: 2, why: "Cada instância só conhece as próprias conexões. O Pub/Sub é o ponto de encontro entre instâncias; o banco guarda o histórico para quem estava offline." },
       answer: 'Utilizaria WebSocket para comunicação bidirecional e Redis Pub/Sub para permitir a comunicação entre diferentes instâncias do servidor. Persistiria as mensagens no banco, garantindo que usuários offline possam recuperá-las posteriormente.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Compare as opções de tempo real em <a href="#websocket-sse-polling">WebSocket, SSE e Polling</a> e veja como escalar em <a href="#escalabilidade">Escalabilidade</a>.' }
@@ -594,8 +615,18 @@ await pipeline(
         },
         {
           tag: 'pegadinha', label: 'Fora de ordem', title: 'A resposta antiga chega depois',
-          text: '<p>Mesmo com debounce, duas buscas podem estar em voo: <code>tê</code> e <code>tên</code>. Se a primeira for mais lenta, ela chega por último e <strong>sobrescreve</strong> o resultado correto.</p><p>É a mesma Race Condition da lição de <a href="#use-effect">useEffect</a>.</p>',
-          scene: { type: 'diagram', on: ['react', 'cdn'], fail: ['e7'], badges: { react: "'tê' chegou depois de 'tên'" } }
+          text: '<p>Leia a linha do tempo da esquerda para a direita. Mesmo com debounce, duas buscas podem estar em voo: <code>tê</code> e <code>tên</code>. Se a primeira for mais lenta, ela chega por último e <strong>sobrescreve</strong> o resultado correto.</p><p>É a mesma Race Condition da lição de <a href="#use-effect">useEffect</a>.</p>',
+          scene: {
+            type: 'seq', unit: 'ms', tmax: 300, note: 'a resposta velha chega por último e vence',
+            lanes: [{ id: 'ui', label: 'Tela', sub: 'lista de sugestões' }, { id: 'r1', label: 'Busca "tê"', sub: 'requisição 1' }, { id: 'r2', label: 'Busca "tên"', sub: 'requisição 2' }],
+            items: [
+              { type: 'span', lane: 'r1', from: 0, to: 230, label: 'resposta lenta', tone: 'warn' },
+              { type: 'span', lane: 'r2', from: 60, to: 140, label: 'resposta rápida', tone: 'info' },
+              { type: 'msg', from: 'r2', to: 'ui', at: 140, at2: 148, label: 'mostra "tên"', tone: 'ok' },
+              { type: 'msg', from: 'r1', to: 'ui', at: 230, at2: 238, label: 'sobrescreve com "tê"', tone: 'err' },
+              { type: 'dot', lane: 'ui', at: 262, label: 'lista errada na tela', tone: 'err' }
+            ]
+          }
         },
         {
           tag: 'solucao', label: 'Cache por termo', title: 'TanStack Query com AbortSignal',
@@ -632,12 +663,12 @@ const { data, isFetching, isError } = useQuery({
         },
         {
           tag: 'tecnica', label: 'Backend', title: 'Gateway, Redis e índice de busca',
-          text: '<p>O API Gateway aplica <a href="#rate-limiting">Rate Limiting</a> e a CDN pode guardar por poucos segundos as respostas dos prefixos mais comuns.</p><p>A Search API consulta primeiro o <a href="#cache-redis">Redis</a>. No miss, vai a um <strong>índice de busca</strong>: <code>pg_trgm</code> no PostgreSQL resolve bem no começo; OpenSearch entra quando surgem relevância, sinônimos e tolerância a erros de digitação. Sempre com <code>LIMIT 10</code>.</p>',
+          text: '<p>Siga as setas do Gateway até a Search API e dela ao Redis e ao índice. O API Gateway aplica <a href="#rate-limiting">Rate Limiting</a> e a CDN pode guardar por poucos segundos as respostas dos prefixos mais comuns.</p><p>A Search API consulta primeiro o <a href="#cache-redis">Redis</a>. No miss, vai a um <strong>índice de busca</strong>: <code>pg_trgm</code> no PostgreSQL resolve bem no começo; OpenSearch entra quando surgem relevância, sinônimos e tolerância a erros de digitação. Sempre com <code>LIMIT 10</code>.</p>',
           scene: { type: 'diagram', on: ['cdn', 'api', 'redis', 'index'], flow: ['e3', 'e4', 'e5'], badges: { redis: "TTL curto para 'tên'" } }
         },
         {
           tag: 'trade', label: 'Índice separado', title: 'Fonte da verdade e índice sincronizado',
-          text: '<p>O <strong>PostgreSQL</strong> continua sendo a fonte da verdade. O índice de busca é uma cópia otimizada para leitura, atualizada por eventos (por exemplo via <a href="#transactional-outbox">Transactional Outbox</a>) ou por um job.</p><p>O custo é a <a href="#consistencia-eventual">consistência eventual</a>: um produto novo pode levar alguns segundos para aparecer na busca. Para autocomplete, isso é aceitável.</p>',
+          text: '<p>Repare na seta do PostgreSQL até o índice de busca. O <strong>PostgreSQL</strong> continua sendo a fonte da verdade. O índice de busca é uma cópia otimizada para leitura, atualizada por eventos (por exemplo via <a href="#transactional-outbox">Transactional Outbox</a>) ou por um job.</p><p>O custo é a <a href="#consistencia-eventual">consistência eventual</a>: um produto novo pode levar alguns segundos para aparecer na busca. Para autocomplete, isso é aceitável.</p>',
           scene: { type: 'diagram', on: ['pg', 'index'], flow: ['e6'], badges: { index: 'alguns segundos de atraso' } }
         },
         {
@@ -651,6 +682,7 @@ const { data, isFetching, isError } = useQuery({
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e5', 'e7'] }
         }
       ],
+      quiz: { q: "O usuário digita “tê” e depois “tên”. A resposta de “tê” chega por último e sobrescreve a lista. Qual a correção?", options: ["Aumentar o debounce para 2 segundos", "Cancelar a requisição anterior com AbortController ou descartar respostas de termos antigos", "Colocar cache no Redis", "Trocar o PostgreSQL pelo OpenSearch"], answer: 1, why: "O problema é a ordem de chegada, não a velocidade. O debounce reduz chamadas, mas duas ainda podem estar em voo; cancelar ou ignorar respostas antigas resolve." },
       answer: 'Começaria pelo frontend: debounce no input, cancelamento das requisições antigas com AbortController e cache por termo com TanStack Query, mantendo os resultados anteriores enquanto o novo termo carrega. No backend, exporia um endpoint de busca com Rate Limiting, consultando um índice dedicado, como pg_trgm no PostgreSQL ou OpenSearch, e cache em Redis para os prefixos mais buscados. O PostgreSQL continuaria como fonte da verdade, com o índice sincronizado de forma assíncrona. Também garantiria acessibilidade no combobox e virtualização para listas grandes.',
       deep: [
         {
@@ -753,6 +785,7 @@ LIMIT 10;`,
             '<p>Percorra as nove etapas em voz alta. Um bom System Design não é aquele que utiliza mais tecnologias, e sim o que resolve o problema com a menor complexidade necessária.</p>', null)
         ];
       })(),
+      quiz: { q: "O entrevistador pede: “Desenhe um sistema de reservas de hotel”. Qual é o melhor primeiro passo?", options: ["Escolher entre microsserviços e monolito", "Perguntar requisitos e volume: quantos usuários, reservas por minuto, o que não pode falhar", "Desenhar as tabelas do banco", "Listar os serviços da AWS que vai usar"], answer: 1, why: "Sem requisitos, qualquer arquitetura é chute. Volume e regras críticas, como não vender o mesmo quarto duas vezes, guiam todas as escolhas seguintes." },
       answer: 'Começaria entendendo os requisitos e o volume esperado. Depois desenharia a arquitetura de alto nível e a modelagem dos dados, e explicaria como o sistema escala, mantém a consistência, resiste a falhas, se protege e é observado. Por fim, justificaria as escolhas e os trade-offs. Um bom System Design não é aquele que utiliza mais tecnologias, e sim o que resolve o problema com a menor complexidade necessária e consegue evoluir conforme a demanda cresce.',
       deep: [
         {
@@ -816,22 +849,22 @@ LIMIT 10;`,
       steps: [
         {
           tag: 'conceito', label: 'O mapa', title: 'Cada peça tem um motivo',
-          text: '<p>Este é o mapa de uma aplicação típica com a stack de exemplo. Antes de citar uma tecnologia na entrevista, diga <strong>qual requisito</strong> ela atende.</p>',
-          scene: { type: 'diagram' }
+          text: '<p>Vamos montar o mapa de uma aplicação típica peça por peça. Começa com o Navegador e a API; cada passo acrescenta uma tecnologia. Antes de citar uma tecnologia na entrevista, diga <strong>qual requisito</strong> ela atende.</p>',
+          scene: { type: 'diagram', on: ['user', 'api'], note: 'ponto de partida: Navegador e API' }
         },
         {
           tag: 'tecnica', label: 'Dados', title: 'Onde os dados moram',
-          text: '<p><strong>PostgreSQL</strong>: dados relacionais e consistência transacional, como pedidos e pagamentos.</p><p><strong>MongoDB</strong>: documentos e modelagem flexível.</p><p><strong>Redis</strong>: cache, sessões, Rate Limiting e dados temporários.</p>',
+          text: '<p>Repare nas setas da API até o PostgreSQL e o Redis.</p><p><strong>PostgreSQL</strong>: dados relacionais e consistência transacional, como pedidos e pagamentos.</p><p><strong>MongoDB</strong>: documentos e modelagem flexível.</p><p><strong>Redis</strong>: cache, sessões, Rate Limiting e dados temporários.</p>',
           scene: { type: 'diagram', on: ['api', 'pg', 'redis'], flow: ['eR', 'eP'], badges: { pg: 'fonte da verdade', redis: 'TTL' } }
         },
         {
           tag: 'tecnica', label: 'Assíncrono', title: 'Filas, tópicos e streaming',
-          text: '<p><strong>SQS</strong>: processamento assíncrono de tarefas.</p><p><strong>SNS</strong>: distribuição de eventos para múltiplos consumidores.</p><p><strong>Kafka</strong>: streaming de eventos, alto volume e replay.</p>',
+          text: '<p>Siga a seta da API até o SNS e dele até o SQS.</p><p><strong>SQS</strong>: processamento assíncrono de tarefas.</p><p><strong>SNS</strong>: distribuição de eventos para múltiplos consumidores.</p><p><strong>Kafka</strong>: streaming de eventos, alto volume e replay.</p>',
           scene: { type: 'diagram', on: ['api', 'sns', 'sqs'], flow: ['eN', 'eQ'], badges: { sns: '1 evento, N filas' } }
         },
         {
           tag: 'tecnica', label: 'Arquivos', title: 'Arquivos e conteúdo estático',
-          text: '<p><strong>S3</strong>: armazenamento de arquivos, com upload direto do navegador.</p><p><strong>CDN</strong>: distribuição de conteúdo estático perto do usuário.</p>',
+          text: '<p>Agora o Navegador ganha duas setas novas: para a CDN e para o S3.</p><p><strong>S3</strong>: armazenamento de arquivos, com upload direto do navegador.</p><p><strong>CDN</strong>: distribuição de conteúdo estático perto do usuário.</p>',
           scene: { type: 'diagram', on: ['user', 'cdn', 's3'], flow: ['eC', 'eS'] }
         },
         {
@@ -846,7 +879,7 @@ LIMIT 10;`,
         },
         {
           tag: 'tecnica', label: 'Tráfego', title: 'Tráfego e observabilidade',
-          text: '<p><strong>Load Balancer</strong>: distribuição de tráfego entre instâncias.</p><p><strong>CloudWatch / Grafana</strong>: monitoramento e observabilidade.</p>',
+          text: '<p>Por fim, a entrada passa pelo Load Balancer até a API, e a API envia métricas ao CloudWatch.</p><p><strong>Load Balancer</strong>: distribuição de tráfego entre instâncias.</p><p><strong>CloudWatch / Grafana</strong>: monitoramento e observabilidade.</p>',
           scene: { type: 'diagram', on: ['user', 'lb', 'api', 'obs'], flow: ['eL', 'eA', 'eO'] }
         },
         {
@@ -876,6 +909,7 @@ LIMIT 10;`,
           scene: { type: 'flow', items: [{ t: 'Requisito', s: 'o que precisa', tone: 'violet' }, { t: 'Tecnologia', s: 'a peça escolhida', tone: 'blue' }, { t: 'Motivo', s: 'por que ela', tone: 'green' }, { t: 'Trade-off', s: 'o que custa', tone: 'orange' }] }
         }
       ],
+      quiz: { q: "Quando um pedido é criado, estoque, e-mail e analytics precisam reagir, cada um no seu ritmo. Qual combinação encaixa melhor?", options: ["Redis como fila principal", "SNS distribuindo o evento para uma fila SQS por consumidor", "Uma chamada HTTP síncrona para cada serviço dentro da requisição", "Gravar no S3 e cada serviço lê quando quiser"], answer: 1, why: "O SNS faz o fan-out para vários consumidores e cada SQS desacopla o ritmo e as falhas de cada um. Chamadas síncronas prendem a requisição a todos os serviços." },
       answer: 'Escolheria cada tecnologia a partir de um requisito concreto: PostgreSQL para dados relacionais e consistência transacional, Redis para cache e dados temporários, filas para processamento assíncrono e S3 para arquivos. Não adicionaria uma peça só porque é popular. Um bom System Design resolve o problema com a menor complexidade necessária e consegue evoluir conforme a demanda cresce.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja <a href="#sql-nosql">SQL vs. NoSQL</a>, <a href="#cache-redis">Cache e Redis</a> e <a href="#filas">Filas e mensageria</a>.' }

@@ -92,6 +92,11 @@ COMMIT;`
           }
         },
         {
+          tag: "tecnica", label: "Lock no tempo", title: "O lock pessimista na linha do tempo",
+          text: "<p>Siga a faixa da linha <code>products 123</code>: T1 pega o lock com <code>FOR UPDATE</code> e a barra laranja mostra quanto tempo ele fica preso.</p><p>T2 chega depois e fica na barra cinza, <strong>esperando</strong>. Quando T1 faz <code>COMMIT</code>, T2 lê <code>stock = 0</code> e não vende. O custo é essa espera: mais latência e risco de deadlock.</p>",
+          scene: {"type": "seq", "unit": "ms", "tmax": 100, "note": "T2 só lê o estoque depois que T1 confirma", "lanes": [{"id": "t1", "label": "Transação T1", "sub": "cliente A"}, {"id": "t2", "label": "Transação T2", "sub": "cliente B"}, {"id": "row", "label": "products 123", "sub": "stock = 1"}], "items": [{"type": "msg", "from": "t1", "to": "row", "at": 4, "at2": 8, "label": "SELECT … FOR UPDATE", "tone": "info"}, {"type": "span", "lane": "row", "from": 8, "to": 58, "label": "lock de T1", "tone": "warn"}, {"type": "msg", "from": "t2", "to": "row", "at": 14, "at2": 18, "label": "SELECT … FOR UPDATE", "tone": "info"}, {"type": "span", "lane": "t2", "from": 18, "to": 60, "label": "esperando o lock", "tone": "muted"}, {"type": "span", "lane": "t1", "from": 10, "to": 54, "label": "UPDATE stock = 0", "tone": "info"}, {"type": "dot", "lane": "t1", "at": 57, "label": "COMMIT", "tone": "ok"}, {"type": "dot", "lane": "t2", "at": 66, "label": "lê stock = 0", "tone": "warn"}, {"type": "dot", "lane": "t2", "at": 86, "label": "não vende", "tone": "ok"}]}
+        },
+        {
           tag: 'solucao', label: 'Otimista', title: 'Solução C: lock otimista',
           text: '<p>Usar uma coluna de <strong>versionamento</strong> para saber se o registro mudou desde a leitura. O produto 123 tem estoque 1 e <code>version = 5</code>.</p><p>Se outro processo já tiver mudado a versão para 6, o UPDATE não altera nada. A aplicação pode reconsultar, tentar de novo ou retornar erro de conflito.</p>',
           scene: {
@@ -125,6 +130,7 @@ AND stock > 0;`
         }
       ],
       answer: 'Depende do cenário. Para controle de estoque, priorizaria operações atômicas no banco de dados. Em operações mais complexas, utilizaria transações com locks otimistas ou pessimistas, dependendo da frequência de conflitos. Evitaria depender de locks em memória, pois eles não funcionariam entre diferentes instâncias da aplicação.',
+      quiz: {"q": "Dois clientes compram o último item ao mesmo tempo e a API roda em 3 instâncias. Qual implementação evita vender duas vezes?", "options": ["Um mutex em memória no Node.js em volta da função de compra", "Ler o estoque com SELECT e, se for maior que zero, fazer o UPDATE", "UPDATE products SET stock = stock - 1 WHERE id = $1 AND stock > 0, na mesma transação do pedido", "Aumentar o pool de conexões do banco"], "answer": 2, "why": "A condição e a escrita acontecem numa única operação no banco, que é compartilhado por todas as instâncias. O mutex em memória só protege uma instância, e ler-depois-atualizar abre a janela da corrida."},
       deep: [
         { type: 'table', title: 'Exemplo do lock otimista', head: ['ID', 'Estoque', 'Version'], rows: [['123', '1', '5']], caption: 'O UPDATE só acontece se a versão ainda for 5 no momento da escrita.' },
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja também <a href="#race-condition">Race Condition</a>, <a href="#transacoes-acid">Transações e ACID</a>, <a href="#deadlock">Deadlock</a> e o cenário <a href="#estoque-limitado">Estoque limitado</a>.' }
@@ -228,6 +234,7 @@ RETURNING key;`
         }
       ],
       answer: 'Implementaria uma Idempotency Key associada à operação, persistindo-a no banco com uma constraint única para garantir a proteção mesmo em múltiplas instâncias. Em caso de repetição, retornaria o resultado da operação original sem executar novamente o efeito colateral. Também propagaria a chave para integrações externas que suportam idempotência.',
+      quiz: {"q": "O app enviou POST /payments, deu timeout e o usuário tentou de novo. Como garantir uma única cobrança?", "options": ["Reenviar a mesma Idempotency-Key, gravada com constraint única, e repassá-la ao gateway", "Desabilitar o botão de pagar no frontend e pronto", "Gerar uma Idempotency-Key nova a cada tentativa", "Procurar no banco um pagamento de mesmo valor nos últimos 5 minutos"], "answer": 0, "why": "A mesma chave identifica a mesma intenção de pagamento: a constraint única protege contra instâncias concorrentes e o gateway também deduplica. Desabilitar o botão não cobre retries de rede, e chave nova a cada tentativa anula a proteção."},
       deep: [
         {
           type: 'table', title: 'Métodos HTTP', head: ['Método', 'Idempotente por definição?'],
@@ -287,18 +294,8 @@ await Promise.all([
         },
         {
           tag: 'problema', label: 'Linha do tempo', title: 'O que acontece passo a passo',
-          text: '<p>As duas operações leem o saldo de R$ 100 <strong>antes</strong> da validação assíncrona terminar. As duas aprovam o saque de R$ 80, embora o saldo seja insuficiente.</p>',
-          scene: {
-            type: 'flow', dir: 'row',
-            items: [
-              { t: 'Saque A lê', s: 'currentBalance = 100' },
-              { t: 'Saque B lê', s: 'currentBalance = 100' },
-              { t: 'await', s: 'validateTransaction()' },
-              { t: 'A aprova', s: '100 ≥ 80', tone: 'orange' },
-              { t: 'B aprova', s: '100 ≥ 80', tone: 'rust' }
-            ],
-            active: 4
-          }
+          text: '<p>Siga as faixas da esquerda para a direita. Os dois saques leem o saldo de R$ 100 <strong>antes</strong> de a validação assíncrona terminar.</p><p>Repare nas barras cinza do <code>await</code>: é nessa janela que a disputa acontece. No fim, as duas faixas gravam <code>balance = 20</code> e os dois saques são aprovados.</p>',
+          scene: {"type": "seq", "unit": "ms", "tmax": 100, "note": "os dois saques leem R$ 100 antes de qualquer gravação", "lanes": [{"id": "a", "label": "Saque A", "sub": "withdraw(80)"}, {"id": "b", "label": "Saque B", "sub": "withdraw(80)"}, {"id": "mem", "label": "balance", "sub": "estado compartilhado"}], "items": [{"type": "span", "lane": "a", "from": 0, "to": 8, "label": "lê 100", "tone": "info"}, {"type": "span", "lane": "b", "from": 4, "to": 12, "label": "lê 100", "tone": "info"}, {"type": "span", "lane": "a", "from": 8, "to": 58, "label": "await validateTransaction()", "tone": "muted"}, {"type": "span", "lane": "b", "from": 12, "to": 64, "label": "await validateTransaction()", "tone": "muted"}, {"type": "dot", "lane": "a", "at": 62, "label": "100 ≥ 80: aprova", "tone": "warn"}, {"type": "msg", "from": "a", "to": "mem", "at": 64, "at2": 66, "label": "balance = 20", "tone": "warn"}, {"type": "dot", "lane": "b", "at": 70, "label": "100 ≥ 80: aprova", "tone": "err"}, {"type": "msg", "from": "b", "to": "mem", "at": 74, "at2": 76, "label": "balance = 20 de novo", "tone": "err"}, {"type": "dot", "lane": "mem", "at": 92, "label": "R$ 160 saíram de R$ 100", "tone": "err"}]}
         },
         {
           tag: 'problema', label: 'Resultado', title: 'Dinheiro que não existia saiu da conta',
@@ -327,12 +324,18 @@ await Promise.all([
           }
         },
         {
+          tag: "solucao", label: "Versão atômica", title: "A mesma disputa com UPDATE condicional",
+          text: "<p>Agora a condição e a escrita acontecem juntas no banco: <code>UPDATE accounts SET saldo = saldo - 80 WHERE id = $1 AND saldo &gt;= 80</code>.</p><p>Repare na faixa do PostgreSQL: enquanto A grava, a linha fica travada e B espera. Quando B roda, o saldo já é 20 e o <code>UPDATE</code> afeta <strong>0 linhas</strong>. B é recusado do jeito certo.</p>",
+          scene: {"type": "seq", "unit": "ms", "tmax": 100, "note": "ler e gravar viram uma operação só no banco", "lanes": [{"id": "a", "label": "Saque A"}, {"id": "b", "label": "Saque B"}, {"id": "db", "label": "PostgreSQL", "sub": "accounts"}], "items": [{"type": "msg", "from": "a", "to": "db", "at": 6, "at2": 10, "label": "UPDATE … WHERE saldo >= 80", "tone": "info"}, {"type": "span", "lane": "db", "from": 10, "to": 30, "label": "linha travada", "tone": "muted"}, {"type": "msg", "from": "b", "to": "db", "at": 14, "at2": 18, "label": "mesmo UPDATE", "tone": "info"}, {"type": "dot", "lane": "db", "at": 32, "label": "saldo = 20 · 1 linha", "tone": "ok"}, {"type": "dot", "lane": "a", "at": 40, "label": "aprovado", "tone": "ok"}, {"type": "span", "lane": "b", "from": 18, "to": 46, "label": "espera a linha", "tone": "muted"}, {"type": "dot", "lane": "db", "at": 56, "label": "20 >= 80? 0 linhas", "tone": "warn"}, {"type": "dot", "lane": "b", "at": 66, "label": "saldo insuficiente", "tone": "warn"}]}
+        },
+        {
           tag: 'entrevista', label: 'Na entrevista', title: 'Defina e mostre que vale para Node.js',
           text: '<p>Muita gente acha que single thread elimina o problema. Mostrar que o <code>await</code> abre a janela da disputa demonstra maturidade.</p>',
           scene: { type: 'widget', name: 'raceSim' }
         }
       ],
       answer: 'Uma Race Condition acontece quando operações concorrentes acessam um estado compartilhado e o resultado depende da ordem de execução. Mesmo no Node.js isso pode acontecer devido ao comportamento assíncrono. Eu resolveria o problema garantindo atomicidade ou isolamento no recurso compartilhado.',
+      quiz: {"q": "Por que há Race Condition em \"const s = balance; await validar(); balance = s - valor\" mesmo com Node.js single thread?", "options": ["O Node.js executa as duas chamadas em threads diferentes", "Promise.all cancela uma das chamadas no meio", "Não há Race Condition: single thread impede esse problema", "O await libera o Event Loop e outra chamada lê o mesmo saldo antes da gravação"], "answer": 3, "why": "Entre a leitura e a escrita existe um await. Nesse intervalo o Event Loop atende a outra chamada, que lê o saldo antigo. O problema é a janela entre ler e gravar, não o número de threads."},
       deep: [
         { type: 'note', tone: 'violet', title: 'No frontend também', html: 'Uma requisição antiga que termina depois da nova também é Race Condition. Veja <a href="#use-effect">useEffect e AbortController</a>.' }
       ]
@@ -382,7 +385,7 @@ await Promise.all([
         },
         {
           tag: 'conceito', label: 'Desacoplar', title: 'Um evento, filas independentes',
-          text: '<p>A API publica um evento e responde. O evento é distribuído para <strong>filas independentes</strong>, e cada uma tem seus próprios workers.</p><p>Se o envio de e-mail ficar lento, a nota fiscal continua andando.</p>',
+          text: '<p>A API publica um evento e responde. O evento é distribuído para <strong>filas independentes</strong>, e cada uma tem seus próprios workers.</p><p>Se o envio de e-mail ficar lento, a nota fiscal continua andando.</p><p>Repare nas setas acesas: a API publica um único evento e o tópico entrega uma cópia para cada fila.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         },
         {
@@ -451,6 +454,7 @@ await Promise.all([
         }
       ],
       answer: 'Utilizaria filas para desacoplar operações que não precisam acontecer durante a requisição HTTP. Isso permite escalar os consumidores independentemente da API, controlar a carga e implementar retries. Também garantiria que os consumidores fossem idempotentes, considerando a possibilidade de mensagens duplicadas.',
+      quiz: {"q": "Depois de uma compra é preciso enviar e-mail, emitir nota e notificar o app. O que a requisição HTTP deve fazer?", "options": ["Fazer as três chamadas em sequência antes de responder", "Gravar o pedido, publicar um evento e responder; workers idempotentes fazem o resto", "Disparar as três chamadas sem await e responder em seguida", "Fazer as três chamadas com Promise.all antes de responder"], "answer": 1, "why": "A fila desacopla o que não precisa acontecer na requisição, permite retry e escala os workers separadamente. Chamadas sem await perdem erros e não têm retry; Promise.all ainda deixa o usuário esperando."},
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja <a href="#retry-backoff">Retry e Backoff</a>, <a href="#dlq">Dead Letter Queue</a> e o cenário <a href="#notificacoes">Notificações em massa</a>.' }
       ]
@@ -487,17 +491,8 @@ await Promise.all([
         },
         {
           tag: 'conceito', label: 'Backoff', title: 'O intervalo cresce a cada falha',
-          text: '<p><strong>Retry</strong> significa tentar de novo. <strong>Backoff</strong> significa aumentar o intervalo entre as tentativas.</p><p>No <strong>exponential backoff</strong> o intervalo aumenta exponencialmente: a dependência ganha tempo para se recuperar.</p>',
-          scene: {
-            type: 'flow', dir: 'row',
-            items: [
-              { t: 'Falhou', tone: 'rust' },
-              { t: 'Espera 1 s', s: 'tentativa 2' },
-              { t: 'Espera 2 s', s: 'tentativa 3' },
-              { t: 'Espera 4 s', s: 'tentativa 4' },
-              { t: 'Espera 8 s', s: 'tentativa 5' }
-            ]
-          }
+          text: '<p><strong>Retry</strong> significa tentar de novo. <strong>Backoff</strong> significa aumentar o intervalo entre as tentativas.</p><p>No <strong>exponential backoff</strong> o intervalo dobra a cada falha: 1 s, 2 s, 4 s, 8 s. Repare na faixa do meio: as barras de espera crescem e a 5ª tentativa já encontra a API de pé.</p><p>A faixa de baixo usa <strong>jitter</strong>: os mesmos intervalos com um sorteio, para que milhares de clientes não tentem no mesmo segundo.</p>',
+          scene: {"type": "seq", "unit": "s", "tmax": 18, "ticks": [0, 3, 6, 9, 12, 15, 18], "note": "a API volta em 12 s; o backoff dá tempo para ela se recuperar", "lanes": [{"id": "api", "label": "API externa"}, {"id": "exp", "label": "Exponencial", "sub": "1 s, 2 s, 4 s, 8 s"}, {"id": "jit", "label": "Com jitter", "sub": "mesma base, sorteada"}], "items": [{"type": "span", "lane": "api", "from": 0, "to": 12, "label": "indisponível (503)", "tone": "err"}, {"type": "dot", "lane": "api", "at": 12, "label": "voltou", "tone": "ok"}, {"type": "span", "lane": "exp", "from": 0, "to": 1, "label": "1 s", "tone": "muted"}, {"type": "span", "lane": "exp", "from": 1, "to": 3, "label": "2 s", "tone": "muted"}, {"type": "span", "lane": "exp", "from": 3, "to": 7, "label": "4 s", "tone": "muted"}, {"type": "span", "lane": "exp", "from": 7, "to": 15, "label": "8 s", "tone": "muted"}, {"type": "dot", "lane": "exp", "at": 0, "label": "1ª", "tone": "err"}, {"type": "dot", "lane": "exp", "at": 1, "label": "2ª", "tone": "err"}, {"type": "dot", "lane": "exp", "at": 3, "label": "3ª", "tone": "err"}, {"type": "dot", "lane": "exp", "at": 7, "label": "4ª", "tone": "err"}, {"type": "dot", "lane": "exp", "at": 15, "label": "5ª: sucesso", "tone": "ok"}, {"type": "dot", "lane": "jit", "at": 0, "tone": "err"}, {"type": "dot", "lane": "jit", "at": 0.7, "tone": "err"}, {"type": "dot", "lane": "jit", "at": 3.4, "tone": "err"}, {"type": "dot", "lane": "jit", "at": 6.2, "tone": "err"}, {"type": "dot", "lane": "jit", "at": 13.6, "label": "sucesso", "tone": "ok"}]}
         },
         {
           tag: 'tecnica', label: 'BullMQ', title: 'Configurando no BullMQ',
@@ -545,6 +540,7 @@ await Promise.all([
         }
       ],
       answer: 'Implementaria retries apenas para falhas transitórias, utilizando exponential backoff com jitter e um limite máximo de tentativas. Em operações sensíveis, garantiria idempotência antes de permitir retries.',
+      quiz: {"q": "O worker recebe HTTP 400 ao chamar o gateway de pagamento. O que fazer?", "options": ["Retry com exponential backoff até 5 tentativas", "Retry imediato, sem espera", "Não repetir: é erro na requisição; registrar e tratar o dado inválido", "Abrir o Circuit Breaker para o gateway"], "answer": 2, "why": "400 indica que a requisição está errada e repetir dá o mesmo erro. Retry vale para falhas transitórias como timeout, 503 e 429 (respeitando o Retry-After)."},
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Quando as tentativas acabam, a mensagem vai para a <a href="#dlq">DLQ</a>. Quando a dependência está fora do ar, use <a href="#circuit-breaker">Circuit Breaker</a>.' }
       ]
@@ -593,7 +589,7 @@ await Promise.all([
         },
         {
           tag: 'tecnica', label: 'Fluxo', title: 'Os três destinos de uma mensagem',
-          text: '<p>Sucesso confirma a mensagem. Falha volta para retry. Retry esgotado vai para a DLQ.</p>',
+          text: '<p>Sucesso confirma a mensagem. Falha volta para retry. Retry esgotado vai para a DLQ.</p><p>Acompanhe a mensagem: sai da fila principal, passa pelo worker e só vai para a DLQ depois do limite de tentativas.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         },
         {
@@ -620,6 +616,7 @@ await Promise.all([
         }
       ],
       answer: 'Utilizaria uma DLQ para isolar mensagens que excederam o limite de tentativas, evitando loops infinitos de processamento. Configuraria métricas e alertas para identificar mensagens nessa fila e permitir investigação e reprocessamento seguro.',
+      quiz: {"q": "Uma mensagem falha sempre por um bug no parser e volta para a fila sem parar. O que resolve?", "options": ["Aumentar o visibility timeout para 1 hora", "Definir maxReceiveCount e uma DLQ com alerta, para investigar e reprocessar depois", "Apagar a mensagem no primeiro erro", "Adicionar mais workers consumindo a fila"], "answer": 1, "why": "A DLQ isola a mensagem depois do limite de tentativas, sem perder o dado e sem travar a fila. Apagar perde o evento; mais workers só repetem o erro mais rápido."},
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja <a href="#retry-backoff">Retry e Backoff</a> e <a href="#observabilidade">Observabilidade</a> para os alertas.' }
       ]
@@ -710,7 +707,8 @@ const result = await breaker.fire(paymentData);`
           scene: { type: 'diagram', flow: ['e1', 'e2'], good: ['gw'], badges: { breaker: 'Closed' } }
         }
       ],
-      answer: 'Utilizaria Circuit Breaker para evitar falhas em cascata quando uma dependência externa estiver indisponível. Combinaria o padrão com timeouts, retries limitados e um fallback adequado para proteger os recursos da aplicação.'
+      answer: 'Utilizaria Circuit Breaker para evitar falhas em cascata quando uma dependência externa estiver indisponível. Combinaria o padrão com timeouts, retries limitados e um fallback adequado para proteger os recursos da aplicação.',
+      quiz: {"q": "O gateway leva 30 s para falhar e as conexões do checkout se esgotam. Qual combinação protege a aplicação?", "options": ["Aumentar o timeout para 60 s", "Retry infinito com exponential backoff", "Subir mais instâncias do checkout", "Timeout curto, Circuit Breaker que abre após um percentual de falhas e um fallback"], "answer": 3, "why": "O timeout limita a espera, o breaker para de chamar a dependência doente e falha rápido, e o fallback dá uma resposta útil. Mais instâncias só esgotam mais conexões."},
     },
 
     /* ------------------------------------------------------------------ 1.8 */
@@ -801,7 +799,8 @@ app.use('/api', limiter);`
           scene: { type: 'diagram', flow: ['e1', 'e3', 'e2', 'e4'] }
         }
       ],
-      answer: 'Implementaria Rate Limiting no API Gateway ou na aplicação, utilizando limites por IP, usuário ou token. Em ambientes distribuídos, utilizaria Redis para manter um contador compartilhado e garantir que o limite seja respeitado independentemente da instância.'
+      answer: 'Implementaria Rate Limiting no API Gateway ou na aplicação, utilizando limites por IP, usuário ou token. Em ambientes distribuídos, utilizaria Redis para manter um contador compartilhado e garantir que o limite seja respeitado independentemente da instância.',
+      quiz: {"q": "Você limitou 100 req/min por usuário com contador em memória e a API roda em 4 instâncias. O que acontece?", "options": ["Cada instância conta separado, então o usuário consegue até cerca de 400 req/min", "O limite funciona exatamente como o esperado", "O Load Balancer soma os contadores automaticamente", "As requisições passam a retornar 500"], "answer": 0, "why": "O contador em memória é local de cada instância. Em ambiente distribuído, use um armazenamento compartilhado como o Redis ou aplique o limite no API Gateway."},
     },
 
     /* ------------------------------------------------------------------ 1.9 */
@@ -901,6 +900,7 @@ await redis.del(\`product:\${id}\`);`
         }
       ],
       answer: 'Utilizaria Redis com a estratégia Cache Aside para dados frequentemente consultados. Definiria um TTL adequado e uma estratégia de invalidação. Para informações críticas, como saldo e estoque, manteria o banco como fonte da verdade.',
+      quiz: {"q": "O preço de um produto mudou, mas a página mostra o valor antigo por 5 minutos. Qual a causa provável e a correção?", "options": ["O índice do banco está desatualizado; rodar REINDEX", "O Redis perdeu os dados; aumentar a memória", "A chave do Cache Aside não foi invalidada; apagar product:id depois de gravar no banco", "O TTL está curto demais; aumentar para 1 hora"], "answer": 2, "why": "No Cache Aside a chave continua válida até expirar. Depois de gravar no banco, apague a chave para que a próxima leitura busque o dado novo."},
       deep: [
         { type: 'note', tone: 'orange', title: 'Pergunta do simulado', html: '<strong>Por que não utilizar Redis para tudo?</strong> Redis é excelente para dados de acesso rápido, mas é preciso considerar persistência, consistência, consumo de memória e o papel do banco como fonte da verdade.' }
       ]
@@ -961,7 +961,7 @@ await redis.del(\`product:\${id}\`);`
         },
         {
           tag: 'tecnica', label: 'Scale Out', title: 'Várias instâncias atrás do balanceador',
-          text: '<p>Na escala horizontal, o Load Balancer distribui o tráfego entre instâncias iguais. Se uma cair, as outras continuam atendendo.</p>',
+          text: '<p>Na escala horizontal, o Load Balancer distribui o tráfego entre instâncias iguais. Se uma cair, as outras continuam atendendo.</p><p>Repare nas setas acesas saindo do Load Balancer: cada requisição pode cair em qualquer uma das três instâncias.</p>',
           scene: { type: 'diagram', on: ['users', 'lb', 'a', 'b', 'c'], flow: ['e1', 'e2', 'e3', 'e4'] }
         },
         {
@@ -988,7 +988,8 @@ await redis.del(\`product:\${id}\`);`
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'] }
         }
       ],
-      answer: 'Inicialmente avaliaria se o problema pode ser resolvido com escalabilidade vertical ou otimização da aplicação. Para suportar crescimento contínuo, adotaria escalabilidade horizontal com instâncias stateless, Load Balancer e armazenamento compartilhado.'
+      answer: 'Inicialmente avaliaria se o problema pode ser resolvido com escalabilidade vertical ou otimização da aplicação. Para suportar crescimento contínuo, adotaria escalabilidade horizontal com instâncias stateless, Load Balancer e armazenamento compartilhado.',
+      quiz: {"q": "Você colocou 3 instâncias atrás do Load Balancer e os usuários começaram a ser deslogados aleatoriamente. Por quê?", "options": ["O Load Balancer está com defeito", "A sessão estava na memória de uma instância: a API não era stateless", "Faltou aumentar a CPU de cada instância", "O banco não suporta três conexões"], "answer": 1, "why": "Escalar horizontalmente exige instâncias stateless: sessão no Redis, JWT ou banco. Com sessão em memória, a requisição que cai em outra instância não encontra o usuário."},
     },
 
     /* ------------------------------------------------------------------ 1.11 */
@@ -1022,7 +1023,7 @@ await redis.del(\`product:\${id}\`);`
       steps: [
         {
           tag: 'conceito', label: 'O que faz', title: 'Um endereço, várias instâncias',
-          text: '<p>Um Load Balancer <strong>distribui o tráfego</strong> entre diferentes instâncias da aplicação. O cliente fala com um único endereço e não sabe quantas instâncias existem atrás.</p>',
+          text: '<p>Um Load Balancer <strong>distribui o tráfego</strong> entre diferentes instâncias da aplicação. O cliente fala com um único endereço e não sabe quantas instâncias existem atrás.</p><p>As setas acesas mostram o Load Balancer espalhando as requisições entre as instâncias.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         },
         {
@@ -1045,7 +1046,7 @@ await redis.del(\`product:\${id}\`);`
         },
         {
           tag: 'solucao', label: 'Health check', title: 'Tirar do ar quem não responde',
-          text: '<p>O balanceador consulta periodicamente uma rota de saúde de cada instância. A que falha deixa de receber tráfego até voltar.</p>',
+          text: '<p>O balanceador consulta periodicamente uma rota de saúde de cada instância. A que falha deixa de receber tráfego até voltar.</p><p>Repare na seta vermelha: a instância que falhou no health check deixa de receber tráfego.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], fail: ['e4'], bad: ['i3'], badges: { i3: 'health check falhou' } }
         },
         {
@@ -1066,7 +1067,8 @@ await redis.del(\`product:\${id}\`);`
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], good: ['i1', 'i2'] }
         }
       ],
-      answer: 'Utilizaria um Load Balancer para distribuir as requisições entre múltiplas instâncias, garantindo melhor utilização dos recursos e maior disponibilidade. Configuraria health checks e, conforme a demanda, políticas de auto scaling.'
+      answer: 'Utilizaria um Load Balancer para distribuir as requisições entre múltiplas instâncias, garantindo melhor utilização dos recursos e maior disponibilidade. Configuraria health checks e, conforme a demanda, políticas de auto scaling.',
+      quiz: {"q": "Uma instância travou, mas o processo continua de pé. Como o Load Balancer para de mandar tráfego para ela?", "options": ["Ele percebe sozinho, porque o processo ainda responde a ping", "O Round Robin pula automaticamente as instâncias lentas", "Só removendo a instância manualmente", "Com health check que testa um endpoint real e tira a instância do pool quando falha"], "answer": 3, "why": "O health check periódico detecta a instância doente mesmo com o processo de pé. Round Robin distribui pela ordem e não avalia a saúde."},
     },
 
     /* ------------------------------------------------------------------ 1.12 */
@@ -1155,6 +1157,7 @@ await redis.del(\`product:\${id}\`);`
         }
       ],
       answer: 'Não começaria necessariamente com microsserviços. Priorizaria um monolito modular, com responsabilidades bem definidas. Conforme surgissem necessidades de escalabilidade independente, autonomia de equipes ou isolamento de falhas, avaliaria a extração de determinados módulos para microsserviços.',
+      quiz: {"q": "Time de 6 pessoas, produto novo e domínio ainda mudando. Qual arquitetura inicial você defende?", "options": ["Monolito modular com fronteiras claras, extraindo serviços quando houver necessidade real", "Microsserviços desde o início, um por entidade", "Um único arquivo com todas as rotas, sem módulos", "Uma função serverless por endpoint, obrigatoriamente"], "answer": 0, "why": "Microsserviços trazem custo de rede, observabilidade e transações distribuídas. Com time pequeno e domínio instável, o monolito modular entrega mais rápido e permite extrair serviços depois."},
       deep: [
         { type: 'note', tone: 'orange', title: 'Pergunta do simulado', html: '<strong>Quando escolher microsserviços?</strong> Quando a necessidade de autonomia, escalabilidade independente ou isolamento justificar os custos de comunicação, observabilidade e operação distribuída.' }
       ]
@@ -1194,7 +1197,7 @@ await redis.del(\`product:\${id}\`);`
         },
         {
           tag: 'conceito', label: 'Converge', title: 'O evento chega e os estados se alinham',
-          text: '<p>Quando o evento é processado, os dois serviços passam a concordar. O sistema <strong>converge</strong>.</p>',
+          text: '<p>Quando o evento é processado, os dois serviços passam a concordar. O sistema <strong>converge</strong>.</p><p>Acompanhe a seta acesa: o evento sai do pagamento, passa pelo barramento e chega aos pedidos, que então convergem.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2'], good: ['ord'], badges: { ord: 'pago (depois)' } }
         },
         {
@@ -1225,6 +1228,7 @@ await redis.del(\`product:\${id}\`);`
         }
       ],
       answer: 'Utilizaria consistência eventual em operações que toleram um atraso temporário na sincronização. Em operações críticas, priorizaria consistência forte dentro do domínio responsável pelos dados. Também implementaria mecanismos de retry, reconciliação e processamento idempotente.',
+      quiz: {"q": "Em qual destes casos a consistência eventual NÃO é aceitável?", "options": ["Atualizar o contador de curtidas de um post", "Debitar o saldo de uma conta numa transferência", "Sincronizar o catálogo com o mecanismo de busca", "Enviar o e-mail de confirmação do pedido"], "answer": 1, "why": "Movimentação de saldo precisa de consistência forte dentro do serviço dono do dado. Curtidas, busca e e-mail toleram alguns segundos de atraso."},
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja <a href="#teorema-cap">Teorema CAP</a> e <a href="#saga">Saga Pattern</a>.' }
       ]
@@ -1327,12 +1331,18 @@ await queue.publish('order-created', order);`
           scene: { type: 'diagram', on: ['relay', 'broker', 'cons'], flow: ['e4', 'e5'], badges: { relay: 'caiu antes do UPDATE', cons: 'recebe 2 vezes' } }
         },
         {
+          tag: "tecnica", label: "Linha do tempo", title: "Do commit ao consumidor, com uma falha no meio",
+          text: "<p>Leia de cima para baixo e da esquerda para a direita. O pedido e o evento entram na <strong>mesma transação</strong> (faixa do PostgreSQL). Só depois o relay busca o que está <code>PENDING</code> e publica.</p><p>Repare no ponto vermelho: o relay cai depois de publicar e antes de marcar <code>PUBLISHED</code>. Ao voltar, publica de novo. O consumidor não quebra porque guarda o <code>event_id</code> e ignora o repetido.</p>",
+          scene: {"type": "seq", "unit": "ms", "tmax": 100, "note": "o relay cai entre publicar e marcar, e o evento sai duas vezes", "lanes": [{"id": "db", "label": "PostgreSQL", "sub": "orders + outbox"}, {"id": "relay", "label": "Relay", "sub": "worker da outbox"}, {"id": "broker", "label": "Broker"}, {"id": "cons", "label": "Consumidor", "sub": "estoque"}], "items": [{"type": "span", "lane": "db", "from": 0, "to": 14, "label": "TX: pedido + outbox", "tone": "info"}, {"type": "dot", "lane": "db", "at": 16, "label": "PENDING", "tone": "muted"}, {"type": "msg", "from": "relay", "to": "db", "at": 24, "at2": 26, "label": "busca PENDING", "tone": "info"}, {"type": "msg", "from": "relay", "to": "broker", "at": 32, "at2": 34, "label": "publica", "tone": "info"}, {"type": "msg", "from": "broker", "to": "cons", "at": 38, "at2": 40, "label": "ORDER_CREATED", "tone": "info"}, {"type": "dot", "lane": "relay", "at": 42, "label": "cai antes de marcar", "tone": "err"}, {"type": "msg", "from": "relay", "to": "broker", "at": 60, "at2": 62, "label": "publica de novo", "tone": "warn"}, {"type": "msg", "from": "broker", "to": "cons", "at": 66, "at2": 68, "label": "evento repetido", "tone": "warn"}, {"type": "dot", "lane": "cons", "at": 74, "label": "event_id já visto: ignora", "tone": "ok"}, {"type": "msg", "from": "relay", "to": "db", "at": 84, "at2": 86, "label": "PUBLISHED", "tone": "ok"}]}
+        },
+        {
           tag: 'entrevista', label: 'Na entrevista', title: 'Dual write, mesma transação, idempotência',
           text: '<p>Nomeie o problema (dual write), descreva a solução em duas partes (mesma transação + processo separado) e termine com o efeito colateral (publicação duplicada) e como você lida com ele.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e5'], good: ['cons'] }
         }
       ],
       answer: 'Utilizaria Transactional Outbox para resolver o problema de dual write entre o banco e o broker de mensagens. Persistiria a entidade e o evento na mesma transação e utilizaria um processo separado para publicar os eventos. Como pode haver publicações duplicadas, garantiria idempotência nos consumidores.',
+      quiz: {"q": "O pedido foi salvo, mas a publicação no broker falhou e o estoque nunca soube da venda. Qual padrão evita isso?", "options": ["Publicar no broker antes de salvar no banco", "Fazer retry da publicação dentro da requisição HTTP", "Gravar pedido e evento na tabela outbox na mesma transação e publicar depois por um relay", "Usar um lock distribuído entre o banco e o broker"], "answer": 2, "why": "A outbox transforma as duas escritas em uma só transação. O relay publica depois e pode repetir, então o consumidor precisa ser idempotente. Inverter a ordem só troca qual lado fica inconsistente."},
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'O outbox aparece no cenário de <a href="#checkout">Checkout e pagamentos</a>. Em fluxos entre vários serviços, combine com <a href="#saga">Saga Pattern</a>.' }
       ]

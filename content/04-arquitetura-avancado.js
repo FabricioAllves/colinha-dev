@@ -98,7 +98,7 @@ class MercadoPagoGateway implements PaymentGateway {
         },
         {
           tag: 'conceito', label: 'Dependências', title: 'Dependency Inversion no desenho',
-          text: '<p>O <code>PaymentService</code> aponta para a abstração. As implementações também apontam para ela.</p><p>A regra de negócio fica no centro e os detalhes de cada provedor ficam na borda. Nos testes, basta passar uma implementação mock.</p>',
+          text: '<p>O <code>PaymentService</code> aponta para a abstração. As implementações também apontam para ela.</p><p>A regra de negócio fica no centro e os detalhes de cada provedor ficam na borda. Nos testes, basta passar uma implementação mock.</p><p>No desenho: as setas dos três gateways apontam para o contrato <strong>PaymentGateway</strong>, e o serviço só conhece o contrato.</p>',
           scene: { type: 'diagram', on: ['svc', 'gw', 'pg', 'mp', 'st'], flow: ['e1', 'e2', 'e3', 'e4'], badges: { gw: 'contrato estável' } }
         },
         {
@@ -114,6 +114,17 @@ class MercadoPagoGateway implements PaymentGateway {
           scene: { type: 'diagram', on: ['svc', 'gw', 'mp'], flow: ['e1', 'e3'], badges: { mp: 'trocável' } }
         }
       ],
+      quiz: {
+        q: "Seu checkout tem um if para cada gateway e agora vai entrar o Stripe. Qual mudança aplica Open/Closed e Dependency Inversion?",
+        options: [
+          "Adicionar mais um else if no PaymentService",
+          "Criar a interface PaymentGateway e uma classe StripeGateway, e o serviço recebe o gateway por injeção",
+          "Mover os ifs para um arquivo utils.ts",
+          "Criar um microsserviço para cada gateway"
+        ],
+        answer: 1,
+        why: "O serviço passa a depender do contrato, e um gateway novo entra como nova implementação, sem mexer na regra de negócio. É o Strategy Pattern com injeção de dependência."
+      },
       answer: 'Aplicaria SOLID de forma pragmática. No checkout com vários gateways, por exemplo, criaria um contrato comum PaymentGateway e implementações independentes. Assim o serviço de pagamento depende da abstração, novos gateways entram sem alterar a regra de negócio principal e os testes podem usar uma implementação mock.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja também <a href="#injecao-dependencia">Injeção de dependência</a> e <a href="#clean-architecture">Clean Architecture</a>.' }
@@ -174,12 +185,12 @@ class MercadoPagoGateway implements PaymentGateway {
         },
         {
           tag: 'tecnica', label: 'Fluxo', title: 'O caminho de uma requisição',
-          text: '<p>O controller recebe a requisição e chama um caso de uso. O caso de uso aplica a regra usando entidades e contratos do domínio.</p>',
+          text: '<p>O controller recebe a requisição e chama um caso de uso. O caso de uso aplica a regra usando entidades e contratos do domínio.</p><p>No desenho: a seta acesa vai da apresentação para a aplicação e dela para o domínio.</p>',
           scene: { type: 'diagram', on: ['pres', 'app', 'dom'], flow: ['e1', 'e2'] }
         },
         {
           tag: 'solucao', label: 'Dependências', title: 'A infraestrutura aponta para o domínio',
-          text: '<p>O domínio não deve depender diretamente do Express, Prisma, PostgreSQL ou de um gateway de pagamento.</p><p>A infraestrutura <strong>implementa</strong> os contratos do domínio, como um <code>OrderRepository</code>. Trocar o banco é trocar a implementação.</p>',
+          text: '<p>O domínio não deve depender diretamente do Express, Prisma, PostgreSQL ou de um gateway de pagamento.</p><p>A infraestrutura <strong>implementa</strong> os contratos do domínio, como um <code>OrderRepository</code>. Trocar o banco é trocar a implementação.</p><p>No desenho: repare que a seta sai da infraestrutura em direção ao domínio, e não o contrário.</p>',
           scene: { type: 'diagram', on: ['infra', 'dom', 'db'], flow: ['e3', 'e4'], badges: { infra: 'implementa os contratos' }, good: ['dom'] }
         },
         {
@@ -195,6 +206,17 @@ class MercadoPagoGateway implements PaymentGateway {
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         }
       ],
+      quiz: {
+        q: "Onde deve ficar a regra \"pedido acima de R$ 1.000 exige análise antifraude\" numa Clean Architecture?",
+        options: [
+          "No caso de uso ou na entidade de domínio, sem depender de Express ou Prisma",
+          "No controller do Express",
+          "Numa trigger do PostgreSQL",
+          "No repositório que usa o Prisma"
+        ],
+        answer: 0,
+        why: "Regra de negócio fica no domínio e na camada de aplicação. Controller e repositório são detalhes de entrega e de infraestrutura que podem mudar sem afetar a regra."
+      },
       answer: 'Utilizaria Clean Architecture para separar regras de negócio dos detalhes de infraestrutura, facilitando testes e evolução da aplicação. Entretanto, adequaria o nível de abstração à complexidade do projeto para evitar overengineering.'
     },
 
@@ -271,6 +293,17 @@ await expect(
           scene: { type: 'html', html: PYRAMID }
         }
       ],
+      quiz: {
+        q: "Você quer garantir que POST /orders grava no banco e responde 201. Qual teste é o mais adequado?",
+        options: [
+          "Teste unitário com o banco mockado",
+          "Teste E2E com Playwright clicando na interface",
+          "Teste de integração com Supertest e um banco real, por exemplo com Testcontainers",
+          "Nenhum: 100% de cobertura já garante"
+        ],
+        answer: 2,
+        why: "O que está em jogo é a interação entre a API e o banco, então é teste de integração. E2E é mais caro e fica para os fluxos críticos completos."
+      },
       answer: 'Utilizaria testes unitários para regras de negócio, testes de integração para validar infraestrutura e contratos, e testes E2E para os fluxos mais críticos. Priorizaria qualidade e cobertura de comportamento, não apenas percentual de cobertura de código.'
     },
 
@@ -334,6 +367,17 @@ await expect(
           scene: { type: 'flow', items: CICD }
         }
       ],
+      quiz: {
+        q: "O deploy de sexta quebrou produção porque um teste falhava e ninguém viu. O que o pipeline deveria fazer?",
+        options: [
+          "Rodar os testes só depois do deploy em produção",
+          "Bloquear o merge do Pull Request quando lint, type check ou testes falham",
+          "Pedir para cada dev rodar os testes antes do push",
+          "Desativar os testes que falham para não atrasar a entrega"
+        ],
+        answer: 1,
+        why: "O CI valida toda mudança automaticamente e impede que código quebrado avance. Depender de disciplina manual é justamente o que ele elimina."
+      },
       answer: 'Configuraria pipelines para executar lint, type check, testes, análise de vulnerabilidades e build. Utilizaria ambientes separados de homologação e produção, com estratégias de deploy e rollback que reduzam riscos.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Continue em <a href="#deploy-rollback">Estratégias de deploy e rollback</a> e <a href="#observabilidade">Observabilidade</a>.' }
@@ -399,7 +443,7 @@ await expect(
         },
         {
           tag: 'tecnica', label: 'Tracing', title: 'Um Trace ID atravessa os serviços',
-          text: '<p>Com um <strong>Correlation ID</strong> ou <strong>Trace ID</strong>, podemos relacionar eventos de diferentes serviços.</p><p>O trace mostra cada etapa (span) e quanto tempo levou. Aqui, o gargalo é o gateway.</p>',
+          text: '<p>Com um <strong>Correlation ID</strong> ou <strong>Trace ID</strong>, podemos relacionar eventos de diferentes serviços.</p><p>O trace mostra cada etapa (span) e quanto tempo levou. Aqui, o gargalo é o gateway.</p><p>No desenho: o mesmo trace-id acompanha a requisição da API até o gateway, e é ali que aparecem os 7,2 s.</p>',
           scene: { type: 'diagram', flow: ['e2', 'e3', 'e4', 'e5'], badges: { api: 'trace-id: req-123', gw: '7,2 s' }, bad: ['gw'] }
         },
         {
@@ -425,6 +469,17 @@ await expect(
           scene: { type: 'diagram', on: ['api', 'pay', 'obs'], flow: ['e4', 'e5'], badges: { obs: 'alerta: P99 > 1 s' } }
         }
       ],
+      quiz: {
+        q: "A média de latência é 150 ms, mas usuários reclamam de lentidão. O que você olha primeiro?",
+        options: [
+          "Só a média, porque ela está boa",
+          "O uso de disco do servidor de logs",
+          "Reiniciar a API e observar",
+          "P95/P99 e os traces das requisições lentas para achar o serviço culpado"
+        ],
+        answer: 3,
+        why: "A média esconde a cauda. P95/P99 mostram quantos usuários sofrem, e o trace com Trace ID aponta em que serviço o tempo é gasto."
+      },
       answer: 'Utilizaria logs estruturados, métricas e distributed tracing para acompanhar o comportamento da aplicação. Monitoraria principalmente latência, taxa de erros, throughput e saturação de recursos, configurando alertas para detectar problemas antes que se tornem incidentes maiores.'
     },
 
@@ -474,18 +529,111 @@ await expect(
         },
         {
           tag: 'tecnica', label: 'Blue/Green', title: 'Blue/Green: dois ambientes prontos',
-          text: '<p>A versão nova (Green) sobe ao lado da atual (Blue) e é validada sem receber clientes.</p><p>Quando está pronta, o Load Balancer <strong>alterna o tráfego</strong> de uma vez.</p>',
+          text: '<p>A versão nova (Green) sobe ao lado da atual (Blue) e é validada sem receber clientes.</p><p>Quando está pronta, o Load Balancer <strong>alterna o tráfego</strong> de uma vez.</p><p>No desenho: o Load Balancer agora manda o tráfego para o ambiente green, e o blue fica em espera.</p>',
           scene: { type: 'diagram', on: ['lb', 'blue', 'green'], flow: ['e1', 'e3'], badges: { green: '100% do tráfego', blue: 'em espera' } }
         },
         {
           tag: 'solucao', label: 'Rollback', title: 'Rollback é só voltar a chave',
-          text: '<p>Se a Green apresentar problemas, o Load Balancer volta para a Blue, que ainda está rodando.</p><p>O custo é manter dois ambientes completos durante a transição.</p>',
+          text: '<p>Se a Green apresentar problemas, o Load Balancer volta para a Blue, que ainda está rodando.</p><p>O custo é manter dois ambientes completos durante a transição.</p><p>No desenho: a seta para o green fica vermelha e o tráfego volta para o blue.</p>',
           scene: { type: 'diagram', on: ['lb', 'blue', 'green'], flow: ['e1', 'e2'], fail: ['e3'], badges: { blue: 'tráfego de volta' }, bad: ['green'] }
         },
         {
           tag: 'tecnica', label: 'Canary', title: 'Canary: comece com 10%',
           text: '<p>Libere a nova versão para uma pequena parcela do tráfego e observe as métricas.</p><p>Aumente gradualmente enquanto ela permanecer saudável. Se piorar, volte para 0%.</p>',
           scene: { type: 'widget', name: 'canary' }
+        },
+        {
+          tag: "solucao",
+          label: "No tempo",
+          title: "Um Canary que deu errado, e tudo bem",
+          text: "<p>A nova versão começa com 10% do tráfego. Aos 14 minutos a taxa de erro dela sobe para 4% e o monitoramento dispara o alerta.</p><p>O rollback devolve 100% do tráfego para a versão atual. Só uma pequena parte dos usuários foi afetada.</p>",
+          scene: {
+            type: "seq",
+            unit: "min",
+            tmax: 30,
+            note: "libera para poucos, observa as métricas e volta rápido",
+            lanes: [
+              {
+                id: "v1",
+                label: "Versão atual",
+                sub: "estável"
+              },
+              {
+                id: "v2",
+                label: "Nova versão",
+                sub: "canary"
+              },
+              {
+                id: "mon",
+                label: "Monitoramento",
+                sub: "erros e latência"
+              }
+            ],
+            items: [
+              {
+                type: "span",
+                lane: "v1",
+                from: 0,
+                to: 18,
+                label: "90% do tráfego",
+                tone: "info"
+              },
+              {
+                type: "span",
+                lane: "v2",
+                from: 0,
+                to: 12,
+                label: "10% do tráfego",
+                tone: "info"
+              },
+              {
+                type: "span",
+                lane: "v2",
+                from: 12,
+                to: 18,
+                label: "25%",
+                tone: "warn"
+              },
+              {
+                type: "dot",
+                lane: "mon",
+                at: 5,
+                label: "erros 0,2%",
+                tone: "ok"
+              },
+              {
+                type: "dot",
+                lane: "mon",
+                at: 14,
+                label: "erros 4%",
+                tone: "err"
+              },
+              {
+                type: "msg",
+                from: "mon",
+                to: "v2",
+                at: 16,
+                at2: 18,
+                label: "alerta → rollback",
+                tone: "err"
+              },
+              {
+                type: "dot",
+                lane: "v2",
+                at: 18,
+                label: "desligada",
+                tone: "err"
+              },
+              {
+                type: "span",
+                lane: "v1",
+                from: 18,
+                to: 30,
+                label: "100% de novo",
+                tone: "ok"
+              }
+            ]
+          }
         },
         {
           tag: 'pegadinha', label: 'Migrations', title: 'O banco é compartilhado pelas duas versões',
@@ -502,6 +650,17 @@ await expect(
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], badges: { blue: '90%', green: '10%' } }
         }
       ],
+      quiz: {
+        q: "A nova versão recebe 10% do tráfego e a taxa de erro dela subiu para 4%. O que se espera num Canary?",
+        options: [
+          "Voltar o tráfego para a versão atual (rollback) e investigar",
+          "Promover para 100% para diluir os erros",
+          "Esperar o dia seguinte para ver se melhora",
+          "Rodar as migrations de novo"
+        ],
+        answer: 0,
+        why: "O Canary existe para errar com pouca gente. Métrica ruim significa voltar o tráfego e investigar antes de ampliar."
+      },
       answer: 'Utilizaria estratégias como Rolling Update, Blue/Green ou Canary para reduzir riscos durante o deploy. Monitoraria indicadores após a publicação e manteria mecanismos de rollback. Também garantiria que migrations de banco fossem compatíveis com as versões da aplicação durante a transição.'
     }
   ]
@@ -557,7 +716,7 @@ COURSE.add({
         },
         {
           tag: 'problema', label: 'Partição', title: 'A rede entre os nós caiu',
-          text: '<p>O Nó A recebe um saque e o saldo vira 20. A replicação falha e o Nó B continua achando que o saldo é 100.</p><p>Uma leitura chega ao Nó B. O que ele responde?</p>',
+          text: '<p>O Nó A recebe um saque e o saldo vira 20. A replicação falha e o Nó B continua achando que o saldo é 100.</p><p>Uma leitura chega ao Nó B. O que ele responde?</p><p>No desenho: a ligação entre os dois nós está em vermelho, e cada nó ficou com uma versão do saldo.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2'], fail: ['e3'], badges: { na: 'saldo = 20', nb: 'ainda 100?' } }
         },
         {
@@ -578,6 +737,17 @@ COURSE.add({
           scene: { type: 'diagram', fail: ['e3'], badges: { na: 'consistência', nb: 'disponibilidade' } }
         }
       ],
+      quiz: {
+        q: "Durante uma partição de rede, o nó B não consegue confirmar o saldo com o nó A. Num sistema de pagamentos, o que é mais seguro?",
+        options: [
+          "Aprovar com o saldo antigo para manter a disponibilidade",
+          "Executar a operação nos dois nós",
+          "Recusar ou adiar a operação para não gerar inconsistência",
+          "Ignorar a partição, porque ela é rara"
+        ],
+        answer: 2,
+        why: "Em dinheiro, consistência vale mais que responder na hora. Recusar temporariamente evita aprovar uma movimentação com dados errados."
+      },
       answer: 'Durante uma partição de rede é preciso escolher entre consistência e disponibilidade. Em operações financeiras, preferiria rejeitar temporariamente a operação a aprovar uma movimentação com dados inconsistentes. Em funcionalidades que toleram atraso, como catálogos e notificações, aceitaria disponibilidade com consistência eventual.'
     },
 
@@ -623,12 +793,12 @@ COURSE.add({
         },
         {
           tag: 'solucao', label: 'Leituras', title: 'Leituras vão para as réplicas',
-          text: '<p>A API grava no primário e lê das réplicas. O primário fica livre para as escritas.</p>',
+          text: '<p>A API grava no primário e lê das réplicas. O primário fica livre para as escritas.</p><p>No desenho: as escritas seguem para o primário e o SELECT vai para a réplica.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e4'], badges: { r2: 'SELECT', pri: 'INSERT / UPDATE' } }
         },
         {
           tag: 'pegadinha', label: 'Atraso', title: 'Pode haver atraso na replicação',
-          text: '<p>A réplica recebe a mudança alguns milissegundos depois. O usuário cria um pedido e, ao listar logo em seguida, ele ainda não aparece.</p><p>Para leituras logo após a escrita, leia do primário.</p>',
+          text: '<p>A réplica recebe a mudança alguns milissegundos depois. O usuário cria um pedido e, ao listar logo em seguida, ele ainda não aparece.</p><p>Para leituras logo após a escrita, leia do primário.</p><p>No desenho: a cópia do primário para a réplica ainda não chegou, então a leitura não encontra o pedido.</p>',
           scene: { type: 'diagram', on: ['api', 'pri', 'r2'], flow: ['e1', 'e4'], fail: ['e3'], badges: { r2: 'pedido ainda não chegou' } }
         },
         {
@@ -653,6 +823,17 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         }
       ],
+      quiz: {
+        q: "O usuário cria um pedido e, ao recarregar a lista (lida da réplica), o pedido não aparece. O que explica?",
+        options: [
+          "Bug no INSERT do pedido",
+          "Atraso de replicação: a réplica ainda não recebeu o dado",
+          "O sharding perdeu o pedido",
+          "Cache do navegador"
+        ],
+        answer: 1,
+        why: "Réplicas recebem as escritas com algum atraso. Para ler o que acabou de escrever, leia do primário ou trate a consistência eventual na interface."
+      },
       answer: 'Utilizaria réplicas de leitura para aliviar a carga de consultas do banco principal. Consideraria Sharding quando o volume de dados ou de escrita ultrapassasse a capacidade de uma única instância, avaliando a complexidade de consultas e transações distribuídas.'
     },
 
@@ -701,13 +882,134 @@ COURSE.add({
         },
         {
           tag: 'problema', label: 'Falha', title: 'Pagamento recusado',
-          text: '<p>O pedido foi criado e o estoque reservado, mas o pagamento foi recusado.</p><p>Os dois primeiros passos já foram confirmados nos seus bancos.</p>',
+          text: '<p>O pedido foi criado e o estoque reservado, mas o pagamento foi recusado.</p><p>Os dois primeiros passos já foram confirmados nos seus bancos.</p><p>No desenho: a seta do Estoque para o Pagamento está em vermelho.</p>',
           scene: { type: 'diagram', on: ['ord', 'est', 'pay'], flow: ['f1'], fail: ['f2'], badges: { pay: 'pagamento recusado' }, bad: ['pay'] }
         },
         {
           tag: 'solucao', label: 'Compensação', title: 'Operações compensatórias',
-          text: '<p>A Saga executa o caminho de volta: <strong>4. liberar estoque</strong> e <strong>5. cancelar pedido</strong>.</p><p>Não é um rollback do banco. É uma nova ação de negócio que leva o sistema a um estado aceitável.</p>',
+          text: '<p>A Saga executa o caminho de volta: <strong>4. liberar estoque</strong> e <strong>5. cancelar pedido</strong>.</p><p>Não é um rollback do banco. É uma nova ação de negócio que leva o sistema a um estado aceitável.</p><p>No desenho: as setas acesas agora voltam, do Pagamento para o Estoque e dele para Pedidos.</p>',
           scene: { type: 'diagram', on: ['ord', 'est', 'pay'], flow: ['c1', 'c2'], badges: { est: 'estoque liberado', ord: 'pedido cancelado' } }
+        },
+        {
+          tag: "tecnica",
+          label: "No tempo",
+          title: "A Saga vista na linha do tempo",
+          text: "<p>Cada faixa é um serviço. Primeiro o fluxo vai para a frente: pedido criado, estoque reservado, cobrança.</p><p>Quando o pagamento é recusado, os eventos voltam e cada serviço executa sua compensação, na ordem inversa.</p>",
+          scene: {
+            type: "seq",
+            unit: "ms",
+            tmax: 1200,
+            note: "ida em azul, falha em vermelho, compensações em laranja",
+            lanes: [
+              {
+                id: "ord",
+                label: "Pedidos",
+                sub: "banco próprio"
+              },
+              {
+                id: "est",
+                label: "Estoque",
+                sub: "banco próprio"
+              },
+              {
+                id: "pay",
+                label: "Pagamento",
+                sub: "banco próprio"
+              }
+            ],
+            items: [
+              {
+                type: "span",
+                lane: "ord",
+                from: 0,
+                to: 150,
+                label: "cria pedido",
+                tone: "info"
+              },
+              {
+                type: "msg",
+                from: "ord",
+                to: "est",
+                at: 150,
+                at2: 200,
+                label: "PedidoCriado",
+                tone: "info"
+              },
+              {
+                type: "span",
+                lane: "est",
+                from: 200,
+                to: 350,
+                label: "reserva",
+                tone: "info"
+              },
+              {
+                type: "msg",
+                from: "est",
+                to: "pay",
+                at: 350,
+                at2: 400,
+                label: "EstoqueReservado",
+                tone: "info"
+              },
+              {
+                type: "span",
+                lane: "pay",
+                from: 400,
+                to: 620,
+                label: "cobra o cartão",
+                tone: "err"
+              },
+              {
+                type: "dot",
+                lane: "pay",
+                at: 650,
+                label: "recusado",
+                tone: "err"
+              },
+              {
+                type: "msg",
+                from: "pay",
+                to: "est",
+                at: 680,
+                at2: 730,
+                label: "PagamentoRecusado",
+                tone: "err"
+              },
+              {
+                type: "span",
+                lane: "est",
+                from: 730,
+                to: 880,
+                label: "libera",
+                tone: "warn"
+              },
+              {
+                type: "msg",
+                from: "est",
+                to: "ord",
+                at: 880,
+                at2: 930,
+                label: "EstoqueLiberado",
+                tone: "warn"
+              },
+              {
+                type: "span",
+                lane: "ord",
+                from: 930,
+                to: 1080,
+                label: "cancela",
+                tone: "warn"
+              },
+              {
+                type: "dot",
+                lane: "ord",
+                at: 1130,
+                label: "estado aceitável",
+                tone: "ok"
+              }
+            ]
+          }
         },
         {
           tag: 'comparar', label: 'Abordagens', title: 'Orchestration ou Choreography',
@@ -739,6 +1041,17 @@ COURSE.add({
           scene: { type: 'diagram', on: ['ord', 'est', 'pay'], flow: ['f1', 'c1', 'c2'], fail: ['f2'] }
         }
       ],
+      quiz: {
+        q: "Pedido criado, estoque reservado, pagamento recusado. Como desfazer numa Saga?",
+        options: [
+          "Dar ROLLBACK numa transação distribuída entre os três bancos",
+          "Deixar o estoque reservado até alguém perceber",
+          "Repetir o pagamento até ser aprovado",
+          "Executar compensações: liberar o estoque e cancelar o pedido"
+        ],
+        answer: 3,
+        why: "Não existe transação ACID entre serviços independentes. A Saga executa ações de negócio inversas, que precisam ser idempotentes."
+      },
       answer: 'Utilizaria Saga para coordenar operações distribuídas que não podem participar da mesma transação ACID. Em caso de falha, executaria operações compensatórias para restabelecer um estado de negócio aceitável, garantindo idempotência e tratamento de falhas nessas compensações.',
       deep: [
         { type: 'note', tone: 'green', title: 'Lições relacionadas', html: 'Veja <a href="#transactional-outbox">Transactional Outbox</a> para publicar os eventos da Saga com segurança e <a href="#microsservicos">Microsserviços vs. Monolito</a>.' }
@@ -779,23 +1092,161 @@ COURSE.add({
         },
         {
           tag: 'tecnica', label: 'Polling', title: 'Polling: perguntar de tempos em tempos',
-          text: '<p>O cliente consulta periodicamente, por exemplo a cada 5 segundos.</p><p>Simples e funciona em qualquer lugar. Bom para o status de uma importação. O custo são muitas requisições vazias.</p>',
+          text: '<p>O cliente consulta periodicamente, por exemplo a cada 5 segundos.</p><p>Simples e funciona em qualquer lugar. Bom para o status de uma importação. O custo são muitas requisições vazias.</p><p>No desenho: pedido e resposta se repetem a cada 5 segundos, mesmo sem novidade.</p>',
           scene: { type: 'diagram', flow: ['req', 'res'], badges: { cli: 'a cada 5 s' } }
         },
         {
           tag: 'tecnica', label: 'Long Polling', title: 'Long Polling: o servidor segura a resposta',
-          text: '<p>O servidor mantém a requisição aguardando até ter um dado novo (ou dar timeout). Assim que responde, o cliente abre outra.</p><p>Menos requisições vazias. Usado para notificações.</p>',
+          text: '<p>O servidor mantém a requisição aguardando até ter um dado novo (ou dar timeout). Assim que responde, o cliente abre outra.</p><p>Menos requisições vazias. Usado para notificações.</p><p>No desenho: só a seta de pedido está acesa; a resposta volta quando houver dado novo.</p>',
           scene: { type: 'diagram', flow: ['req'], badges: { srv: 'aguardando dado novo…' } }
         },
         {
           tag: 'tecnica', label: 'SSE', title: 'SSE: o servidor envia eventos',
-          text: '<p>Com <strong>Server-Sent Events</strong>, o servidor envia eventos ao cliente continuamente pela mesma conexão HTTP.</p><p>É unidirecional: ótimo para progresso de processamento.</p>',
+          text: '<p>Com <strong>Server-Sent Events</strong>, o servidor envia eventos ao cliente continuamente pela mesma conexão HTTP.</p><p>É unidirecional: ótimo para progresso de processamento.</p><p>No desenho: só a seta do servidor para o cliente está acesa.</p>',
           scene: { type: 'diagram', flow: ['res'], badges: { cli: 'progresso: 42%' } }
         },
         {
           tag: 'tecnica', label: 'WebSocket', title: 'WebSocket: conversa nos dois sentidos',
-          text: '<p>Uma conexão persistente e bidirecional. Cliente e servidor enviam mensagens a qualquer momento.</p><p>É o caso do chat em tempo real. Com várias instâncias, entra o Redis Pub/Sub (veja o <a href="#chat-tempo-real">cenário de chat</a>).</p>',
+          text: '<p>Uma conexão persistente e bidirecional. Cliente e servidor enviam mensagens a qualquer momento.</p><p>É o caso do chat em tempo real. Com várias instâncias, entra o Redis Pub/Sub (veja o <a href="#chat-tempo-real">cenário de chat</a>).</p><p>No desenho: a mesma conexão leva mensagens nos dois sentidos.</p>',
           scene: { type: 'diagram', flow: ['ws'], badges: { cli: 'envia mensagem', srv: 'envia mensagem' } }
+        },
+        {
+          tag: "comparar",
+          label: "Lado a lado",
+          title: "Quando o cliente fica sabendo",
+          text: "<p>O servidor muda o dado em <strong>2 s</strong> e em <strong>7 s</strong>. Cada faixa mostra quando o cliente recebe a novidade.</p><p>O Polling só descobre na próxima pergunta. Long Polling, SSE e WebSocket recebem praticamente na hora.</p>",
+          scene: {
+            type: "seq",
+            unit: "s",
+            tmax: 12,
+            note: "mudanças no servidor em 2 s e em 7 s",
+            lanes: [
+              {
+                id: "poll",
+                label: "Polling",
+                sub: "pergunta a cada 5 s"
+              },
+              {
+                id: "long",
+                label: "Long Polling",
+                sub: "pedido fica aberto"
+              },
+              {
+                id: "sse",
+                label: "SSE",
+                sub: "servidor → cliente"
+              },
+              {
+                id: "ws",
+                label: "WebSocket",
+                sub: "nos dois sentidos"
+              }
+            ],
+            items: [
+              {
+                type: "dot",
+                lane: "poll",
+                at: 0,
+                label: "pergunta",
+                tone: "muted"
+              },
+              {
+                type: "dot",
+                lane: "poll",
+                at: 5,
+                label: "vê a 1ª mudança (3 s depois)",
+                tone: "warn"
+              },
+              {
+                type: "dot",
+                lane: "poll",
+                at: 10,
+                label: "vê a 2ª mudança",
+                tone: "warn"
+              },
+              {
+                type: "span",
+                lane: "long",
+                from: 0,
+                to: 2,
+                label: "aberto",
+                tone: "info"
+              },
+              {
+                type: "dot",
+                lane: "long",
+                at: 2,
+                label: "resposta",
+                tone: "ok"
+              },
+              {
+                type: "span",
+                lane: "long",
+                from: 2.3,
+                to: 7,
+                label: "novo pedido aberto",
+                tone: "info"
+              },
+              {
+                type: "dot",
+                lane: "long",
+                at: 7,
+                label: "resposta",
+                tone: "ok"
+              },
+              {
+                type: "span",
+                lane: "sse",
+                from: 0,
+                to: 12,
+                label: "canal aberto do servidor",
+                tone: "info"
+              },
+              {
+                type: "dot",
+                lane: "sse",
+                at: 2,
+                label: "evento",
+                tone: "ok"
+              },
+              {
+                type: "dot",
+                lane: "sse",
+                at: 7,
+                label: "evento",
+                tone: "ok"
+              },
+              {
+                type: "span",
+                lane: "ws",
+                from: 0,
+                to: 12,
+                label: "conexão nos dois sentidos",
+                tone: "violet"
+              },
+              {
+                type: "dot",
+                lane: "ws",
+                at: 2,
+                label: "servidor envia",
+                tone: "ok"
+              },
+              {
+                type: "dot",
+                lane: "ws",
+                at: 4.5,
+                label: "cliente envia",
+                tone: "info"
+              },
+              {
+                type: "dot",
+                lane: "ws",
+                at: 7,
+                label: "servidor envia",
+                tone: "ok"
+              }
+            ]
+          }
         },
         {
           tag: 'comparar', label: 'Comparação', title: 'Qual usar em cada caso',
@@ -818,6 +1269,17 @@ COURSE.add({
           ] }
         }
       ],
+      quiz: {
+        q: "Uma tela mostra o progresso de uma importação, e só o servidor envia atualizações. Qual opção resolve com menos complexidade?",
+        options: [
+          "WebSocket",
+          "SSE (Server-Sent Events)",
+          "Polling a cada 100 ms",
+          "Recarregar a página de tempos em tempos"
+        ],
+        answer: 1,
+        why: "O fluxo é de mão única, do servidor para o cliente. SSE usa HTTP comum e reconecta sozinho; WebSocket seria mais do que o necessário."
+      },
       answer: 'Utilizaria Polling quando a frequência de atualização for baixa e a simplicidade for suficiente. Para atualizações unidirecionais em tempo real, avaliaria SSE. Para comunicação bidirecional persistente, utilizaria WebSocket.'
     }
   ]

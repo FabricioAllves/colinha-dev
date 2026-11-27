@@ -40,12 +40,12 @@ COURSE.add({
       steps: [
         {
           tag: 'problema', label: 'Sem sinal', title: 'A rede some no meio do uso',
-          text: '<p>No celular, ficar sem conexão é normal: metrô, elevador, estrada. Se cada tela depende de uma chamada HTTP, o app mostra um spinner eterno ou perde o que o usuário digitou.</p><p>A pergunta de entrevista costuma ser: <strong>como o app continua útil sem internet e sincroniza depois sem duplicar nada?</strong></p>',
+          text: '<p>A seta vermelha da Fila local até a API mostra a requisição que não sai. No celular, ficar sem conexão é normal: metrô, elevador, estrada. Se cada tela depende de uma chamada HTTP, o app mostra um spinner eterno ou perde o que o usuário digitou.</p><p>A pergunta de entrevista costuma ser: <strong>como o app continua útil sem internet e sincroniza depois sem duplicar nada?</strong></p>',
           scene: { type: 'diagram', on: ['ui', 'netinfo', 'queue', 'api'], fail: ['e3'], badges: { netinfo: 'offline' } }
         },
         {
           tag: 'conceito', label: 'Offline-first', title: 'A interface lê do que está no aparelho',
-          text: '<p>No modelo <strong>offline-first</strong>, a tela sempre lê do armazenamento local. A rede só atualiza esse armazenamento quando estiver disponível.</p><p>Assim o app abre rápido, funciona sem sinal e mostra dados que podem estar um pouco antigos, em vez de não mostrar nada.</p>',
+          text: '<p>Siga as setas: a Tela do app lê do Cache local, e a API só atualiza esse cache. No modelo <strong>offline-first</strong>, a tela sempre lê do armazenamento local. A rede só atualiza esse armazenamento quando estiver disponível.</p><p>Assim o app abre rápido, funciona sem sinal e mostra dados que podem estar um pouco antigos, em vez de não mostrar nada.</p>',
           tip: { title: 'Bom saber', text: 'É a mesma ideia de <a href="#consistencia-eventual">consistência eventual</a>: o aparelho e o servidor convergem depois.' },
           scene: { type: 'diagram', on: ['ui', 'cache', 'api'], flow: ['e2', 'e5'] }
         },
@@ -70,8 +70,28 @@ COURSE.add({
         },
         {
           tag: 'tecnica', label: 'Sincronizar', title: 'Reconectou: a fila é enviada em ordem',
-          text: '<p>O app escuta o <code>NetInfo</code>. Quando a conexão volta, ele envia a fila na ordem em que as ações aconteceram, com <a href="#retry-backoff">retry e backoff</a> se a API falhar.</p><p>Só remove um item da fila depois da confirmação do servidor. No backend, a chave tem constraint única, como na lição de <a href="#idempotencia">idempotência</a>.</p>',
+          text: '<p>Siga as setas acesas: o NetInfo avisa a tela, a Fila local envia para a API e a API grava no PostgreSQL. O app escuta o <code>NetInfo</code>. Quando a conexão volta, ele envia a fila na ordem em que as ações aconteceram, com <a href="#retry-backoff">retry e backoff</a> se a API falhar.</p><p>Só remove um item da fila depois da confirmação do servidor. No backend, a chave tem constraint única, como na lição de <a href="#idempotencia">idempotência</a>.</p>',
           scene: { type: 'diagram', on: ['netinfo', 'ui', 'queue', 'api', 'db'], flow: ['e6', 'e3', 'e4'], badges: { queue: 'Idempotency-Key por item' } }
+        },
+        {
+          tag: 'tecnica', label: 'Linha do tempo', title: 'Offline, reconexão e retry sem duplicar',
+          text: '<p>Leia da esquerda para a direita. Dois pedidos são criados sem sinal e ficam na fila local, cada um com a sua chave.</p><p>Quando o NetInfo avisa que a rede voltou, o app envia P1. O servidor grava, mas a resposta se perde. O retry leva a <strong>mesma chave k1</strong>, e o servidor devolve o pedido original em vez de criar outro.</p>',
+          scene: {
+            type: 'seq', unit: 's', tmax: 190, note: 'o retry usa a mesma chave, então o servidor não duplica',
+            lanes: [{ id: 'app', label: 'App', sub: 'fila local' }, { id: 'net', label: 'Rede', sub: 'NetInfo' }, { id: 'api', label: 'API Node.js', sub: 'chave UNIQUE' }],
+            items: [
+              { type: 'dot', lane: 'app', at: 5, label: 'P1 na fila (k1)', tone: 'info' },
+              { type: 'dot', lane: 'app', at: 42, label: 'P2 na fila (k2)', tone: 'info' },
+              { type: 'span', lane: 'net', from: 0, to: 58, label: 'sem conexão', tone: 'err' },
+              { type: 'dot', lane: 'net', at: 62, label: 'online', tone: 'ok' },
+              { type: 'msg', from: 'app', to: 'api', at: 76, at2: 84, label: 'P1 + k1', tone: 'info' },
+              { type: 'msg', from: 'api', to: 'app', at: 96, at2: 104, label: 'resposta perdida', tone: 'err' },
+              { type: 'msg', from: 'app', to: 'api', at: 130, at2: 138, label: 'retry: P1 + k1', tone: 'warn' },
+              { type: 'dot', lane: 'api', at: 142, label: 'k1 existe: 200', tone: 'ok' },
+              { type: 'msg', from: 'app', to: 'api', at: 164, at2: 172, label: 'P2 + k2', tone: 'info' },
+              { type: 'dot', lane: 'api', at: 178, label: '201', tone: 'ok' }
+            ]
+          }
         },
         {
           tag: 'pegadinha', label: 'Conflitos', title: 'Duas pessoas editaram o mesmo registro',
@@ -97,6 +117,7 @@ COURSE.add({
           }
         }
       ],
+      quiz: { q: "O app enviou um pedido criado offline, o servidor gravou, mas a resposta se perdeu. No retry, o que evita o pedido duplicado?", options: ["Esperar o NetInfo confirmar a conexão antes de enviar", "Reenviar com a mesma Idempotency-Key gerada no aparelho", "Apagar o item da fila assim que a requisição é enviada", "Gerar uma chave nova a cada tentativa"], answer: 1, why: "A chave, com constraint única no backend, faz o servidor reconhecer o retry e devolver o pedido original. Apagar antes da confirmação perde dados; chave nova a cada tentativa duplica." },
       answer: 'Projetaria o app como offline-first: a interface lê do armazenamento local e a rede apenas atualiza esses dados. Escritas feitas sem conexão iriam para uma fila local persistida, cada uma com uma Idempotency-Key gerada no dispositivo. Ao detectar a reconexão com o NetInfo, sincronizaria a fila em ordem, com retry e backoff, e o backend usaria a chave para não duplicar operações. Para conflitos, enviaria a versão do registro em vez de simplesmente sobrescrever os dados.',
       deep: [
         {
@@ -176,12 +197,12 @@ onlineManager.setEventListener((setOnline) =>
       steps: [
         {
           tag: 'problema', label: 'Texto puro', title: 'Refresh token salvo no AsyncStorage',
-          text: '<p>O <code>AsyncStorage</code> grava os dados <strong>sem criptografia</strong>. Num aparelho com root ou jailbreak, ou num backup mal protegido, o token fica legível.</p><p>Com o refresh token em mãos, alguém consegue gerar novos access tokens por semanas.</p>',
+          text: '<p>A seta vermelha mostra o token indo para o AsyncStorage. O <code>AsyncStorage</code> grava os dados <strong>sem criptografia</strong>. Num aparelho com root ou jailbreak, ou num backup mal protegido, o token fica legível.</p><p>Com o refresh token em mãos, alguém consegue gerar novos access tokens por semanas.</p>',
           scene: { type: 'diagram', on: ['app', 'async'], fail: ['e1'], bad: ['async'], badges: { async: 'refresh_token=eyJhbGci…' } }
         },
         {
           tag: 'solucao', label: 'Keychain', title: 'Use o cofre do sistema operacional',
-          text: '<p>iOS tem o <strong>Keychain</strong> e Android tem o <strong>Keystore</strong>. A chave de criptografia fica protegida pelo sistema, muitas vezes em hardware.</p><p>No React Native, acesse com <code>expo-secure-store</code> ou <code>react-native-keychain</code>.</p>',
+          text: '<p>Siga as setas: App, SecureStore e Keychain/Keystore. O iOS tem o <strong>Keychain</strong> e Android tem o <strong>Keystore</strong>. A chave de criptografia fica protegida pelo sistema, muitas vezes em hardware.</p><p>No React Native, acesse com <code>expo-secure-store</code> ou <code>react-native-keychain</code>.</p>',
           scene: { type: 'diagram', on: ['app', 'secure', 'keychain'], flow: ['e2', 'e3'], good: ['secure'] }
         },
         {
@@ -252,6 +273,7 @@ async function refreshTokens() {
           scene: { type: 'diagram', on: ['app', 'secure', 'keychain', 'api'], flow: ['e4', 'e2', 'e3'], fail: ['e1'] }
         }
       ],
+      quiz: { q: "Onde guardar o refresh token num app React Native?", options: ["No AsyncStorage, porque persiste entre sessões", "Numa variável de ambiente embutida no bundle", "No Keychain/Keystore, via expo-secure-store ou react-native-keychain", "No estado global do Redux"], answer: 2, why: "Keychain e Keystore criptografam com uma chave protegida pelo sistema. O AsyncStorage grava em texto puro, o bundle pode ser extraído e o estado em memória some ao fechar o app." },
       answer: 'Nunca guardaria tokens no AsyncStorage, porque ele grava os dados sem criptografia. Usaria Keychain no iOS e Keystore no Android, via expo-secure-store ou react-native-keychain. O access token teria vida curta e ficaria em memória; o refresh token ficaria no armazenamento seguro, com rotação a cada uso e possibilidade de revogação no backend. Segredos de serviços de terceiros ficariam no servidor, já que o bundle JavaScript pode ser extraído do aplicativo.',
       deep: [
         {
@@ -314,17 +336,17 @@ await SecureStore.deleteItemAsync('refresh_token'); // logout`
         },
         {
           tag: 'tecnica', label: 'Registrar token', title: 'Permissão, token e cadastro no backend',
-          text: '<p>O app pede permissão (obrigatória no iOS e no Android 13 ou superior), obtém o <strong>token do aparelho</strong> e envia para a API, que salva junto com o usuário.</p><p>Um usuário pode ter vários aparelhos, então guarde uma linha por token.</p>',
+          text: '<p>Siga as setas do App até a API e da API ao PostgreSQL. O app pede permissão (obrigatória no iOS e no Android 13 ou superior), obtém o <strong>token do aparelho</strong> e envia para a API, que salva junto com o usuário.</p><p>Um usuário pode ter vários aparelhos, então guarde uma linha por token.</p>',
           scene: { type: 'diagram', on: ['app', 'api', 'db'], flow: ['e1', 'e2'], badges: { db: 'user_id + token' } }
         },
         {
           tag: 'problema', label: 'Envio em massa', title: 'Avisar 100 mil usuários de uma vez',
-          text: '<p>Disparar 100 mil envios dentro de uma requisição HTTP trava a API. O backend publica eventos numa <strong>fila</strong> e <strong>workers</strong> enviam em lotes.</p><p>O Expo Push aceita até 100 mensagens por requisição. Os workers respeitam esses limites com rate limiting e retry, como no cenário de <a href="#notificacoes">notificações em massa</a>.</p>',
+          text: '<p>Siga o caminho API, Fila, Worker e provedor. Disparar 100 mil envios dentro de uma requisição HTTP trava a API. O backend publica eventos numa <strong>fila</strong> e <strong>workers</strong> enviam em lotes.</p><p>O Expo Push aceita até 100 mensagens por requisição. Os workers respeitam esses limites com rate limiting e retry, como no cenário de <a href="#notificacoes">notificações em massa</a>.</p>',
           scene: { type: 'diagram', on: ['api', 'queue', 'worker', 'provider'], flow: ['e3', 'e4', 'e5'] }
         },
         {
           tag: 'pegadinha', label: 'Tokens mortos', title: 'O app foi desinstalado',
-          text: '<p>Tokens expiram e aparelhos somem. O provedor responde com erros como <code>DeviceNotRegistered</code> (Expo) ou <code>UNREGISTERED</code> (FCM).</p><p>O worker deve <strong>remover esses tokens</strong>. Sem isso, a base cresce com lixo e cada envio fica mais lento e caro.</p>',
+          text: '<p>Repare na seta do Worker de volta ao PostgreSQL. Tokens expiram e aparelhos somem. O provedor responde com erros como <code>DeviceNotRegistered</code> (Expo) ou <code>UNREGISTERED</code> (FCM).</p><p>O worker deve <strong>remover esses tokens</strong>. Sem isso, a base cresce com lixo e cada envio fica mais lento e caro.</p>',
           scene: { type: 'diagram', on: ['worker', 'db', 'provider'], flow: ['e7'], badges: { worker: 'DeviceNotRegistered' } }
         },
         {
@@ -366,6 +388,7 @@ if (last) openFromNotification(last);`, hl: [5, 10]
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e5', 'e6'] }
         }
       ],
+      quiz: { q: "O worker recebe DeviceNotRegistered do Expo Push para vários tokens. O que fazer?", options: ["Tentar de novo com backoff até funcionar", "Remover esses tokens do banco", "Mandar para a DLQ e reprocessar amanhã", "Trocar o Expo Push pelo FCM direto"], answer: 1, why: "O erro diz que o aparelho não existe mais para aquele token. Insistir só gasta envios; limpar os tokens mantém a base enxuta e os envios rápidos." },
       answer: 'O app pediria permissão, obteria o token do dispositivo e o registraria no backend associado ao usuário. Para enviar, o backend não dispararia as notificações dentro da requisição: publicaria eventos numa fila e workers enviariam em lotes para o Expo Push, FCM ou APNs, respeitando os limites dos provedores. Tokens inválidos retornados pelos provedores seriam removidos, e cada notificação levaria um deep link para abrir a tela correta.',
       deep: [
         {
@@ -437,17 +460,17 @@ export async function registerForPush() {
       steps: [
         {
           tag: 'problema', label: 'Loja demora', title: 'Toda correção passa pela revisão da loja',
-          text: '<p>Um binário novo passa pela revisão da App Store e da Play Store, o que leva horas ou dias. Depois disso, muitos usuários ainda demoram para atualizar.</p><p>Um bug crítico em produção não pode esperar tudo isso.</p>',
+          text: '<p>Siga o caminho longo: Mudança nativa, EAS Build, Lojas e Aparelho. Um binário novo passa pela revisão da App Store e da Play Store, o que leva horas ou dias. Depois disso, muitos usuários ainda demoram para atualizar.</p><p>Um bug crítico em produção não pode esperar tudo isso.</p>',
           scene: { type: 'diagram', on: ['native', 'build', 'store', 'device'], flow: ['e3', 'e4', 'e5'], badges: { store: 'em revisão' } }
         },
         {
           tag: 'tecnica', label: 'OTA', title: 'Atualização over-the-air do JavaScript',
-          text: '<p>Com <strong>EAS Update</strong>, você publica um novo bundle JavaScript e os assets. O app baixa ao abrir e aplica na próxima inicialização, sem passar pela loja.</p><p>O CodePush, do App Center, foi descontinuado em 2025. Em projetos Expo, o EAS Update é o caminho padrão.</p>',
+          text: '<p>Agora o caminho curto: Mudança só JS, EAS Update e Aparelho. Com <strong>EAS Update</strong>, você publica um novo bundle JavaScript e os assets. O app baixa ao abrir e aplica na próxima inicialização, sem passar pela loja.</p><p>O CodePush, do App Center, foi descontinuado em 2025. Em projetos Expo, o EAS Update é o caminho padrão.</p>',
           scene: { type: 'diagram', on: ['js', 'update', 'device'], flow: ['e1', 'e2'], badges: { update: 'canal: production' } }
         },
         {
           tag: 'pegadinha', label: 'Limite do OTA', title: 'Código nativo não vai por OTA',
-          text: '<p>OTA troca só JavaScript e assets. Adicionar uma biblioteca nativa, mudar permissões ou atualizar o SDK exige <strong>build novo</strong>.</p><p>O <code>runtimeVersion</code> marca a compatibilidade: um bundle só é entregue a binários com o mesmo runtime. Sem isso, o JS chamaria um módulo nativo que não existe e o app fecharia ao abrir.</p>',
+          text: '<p>A seta vermelha mostra a mudança nativa tentando ir por OTA. OTA troca só JavaScript e assets. Adicionar uma biblioteca nativa, mudar permissões ou atualizar o SDK exige <strong>build novo</strong>.</p><p>O <code>runtimeVersion</code> marca a compatibilidade: um bundle só é entregue a binários com o mesmo runtime. Sem isso, o JS chamaria um módulo nativo que não existe e o app fecharia ao abrir.</p>',
           scene: { type: 'diagram', on: ['native', 'update', 'device'], fail: ['e6'], badges: { device: 'runtimeVersion 1.4' } }
         },
         {
@@ -503,6 +526,7 @@ if (compareVersions(current, minimumVersion) < 0) {
           }
         }
       ],
+      quiz: { q: "Você precisa adicionar uma biblioteca nativa de câmera. Dá para entregar por EAS Update (OTA)?", options: ["Sim, OTA atualiza qualquer código do app", "Não: código nativo exige build novo e passagem pelas lojas", "Sim, desde que o runtimeVersion seja alterado", "Só no Android"], answer: 1, why: "OTA troca apenas JavaScript e assets. Mudança nativa pede novo binário; o runtimeVersion existe justamente para impedir que um bundle chegue a um binário incompatível." },
       answer: 'Separaria as mudanças em dois tipos. Alterações só de JavaScript e assets poderiam ir por OTA com EAS Update, usando canais, rollout gradual e rollback. Mudanças nativas exigem novo build e revisão das lojas, com lançamento gradual. Usaria o runtimeVersion para que um bundle OTA nunca chegue a um binário incompatível. No backend, manteria compatibilidade com versões antigas do app e exporia uma versão mínima para forçar a atualização quando necessário.',
       deep: [
         {
@@ -568,22 +592,22 @@ if (compareVersions(current, minimumVersion) < 0) {
         },
         {
           tag: 'tecnica', label: 'Dados locais', title: 'Os pedidos do dia moram no aparelho',
-          text: '<p>No início do turno, o app baixa os pedidos do dia para um <strong>SQLite local</strong>. Todas as telas leem e gravam ali.</p><p>A interface nunca espera a rede, então o app continua rápido com sinal fraco.</p>',
+          text: '<p>Repare na seta do App até o Banco local. No início do turno, o app baixa os pedidos do dia para um <strong>SQLite local</strong>. Todas as telas leem e gravam ali.</p><p>A interface nunca espera a rede, então o app continua rápido com sinal fraco.</p>',
           scene: { type: 'diagram', on: ['app', 'local'], flow: ['e1'], badges: { local: 'pedidos do turno' } }
         },
         {
           tag: 'solucao', label: 'Fila de mutações', title: 'Cada ação vira um item na fila',
-          text: '<p>"Coletado", "entregue" e "foto anexada" viram <strong>mutações</strong> numa fila local persistida. Cada uma leva uma <strong>Idempotency-Key</strong> gerada no aparelho e a <code>baseVersion</code> do pedido no momento da ação.</p><p>Se o app fechar, a fila continua salva.</p>',
+          text: '<p>Siga a seta do Banco local até a Fila local. "Coletado", "entregue" e "foto anexada" viram <strong>mutações</strong> numa fila local persistida. Cada uma leva uma <strong>Idempotency-Key</strong> gerada no aparelho e a <code>baseVersion</code> do pedido no momento da ação.</p><p>Se o app fechar, a fila continua salva.</p>',
           scene: { type: 'diagram', on: ['local', 'queue'], flow: ['e2'], badges: { queue: 'key + baseVersion' } }
         },
         {
           tag: 'problema', label: 'Sem rede', title: 'A fila cresce enquanto não há conexão',
-          text: '<p>Sem sinal, nada sai do aparelho. O entregador continua trabalhando e a fila acumula ações.</p><p>O app mostra quantas ações estão pendentes, para o entregador saber que ainda não chegaram à central.</p>',
+          text: '<p>A seta vermelha da Fila local até o Load Balancer é a sincronização que não acontece. Sem sinal, nada sai do aparelho. O entregador continua trabalhando e a fila acumula ações.</p><p>O app mostra quantas ações estão pendentes, para o entregador saber que ainda não chegaram à central.</p>',
           scene: { type: 'diagram', on: ['queue', 'lb'], fail: ['e3'], badges: { queue: '12 pendentes' } }
         },
         {
           tag: 'tecnica', label: 'Sincronização', title: 'Reconectou: envia em lote e recebe o delta',
-          text: '<p>Ao reconectar, o app envia a fila em lote e em ordem. A API é <strong>stateless</strong>, fica atrás de um Load Balancer e aplica cada mutação numa transação, com a chave sob <strong>constraint única</strong>.</p><p>Na resposta vem o <strong>delta</strong>: tudo o que mudou no servidor desde a última sincronização.</p>',
+          text: '<p>Siga as setas da Fila até o Load Balancer, a API e o PostgreSQL, e a volta do delta para o Banco local. Ao reconectar, o app envia a fila em lote e em ordem. A API é <strong>stateless</strong>, fica atrás de um Load Balancer e aplica cada mutação numa transação, com a chave sob <strong>constraint única</strong>.</p><p>Na resposta vem o <strong>delta</strong>: tudo o que mudou no servidor desde a última sincronização.</p>',
           scene: { type: 'diagram', on: ['queue', 'lb', 'api', 'db', 'local'], flow: ['e3', 'e4', 'e5', 'e8'], badges: { db: 'UNIQUE (idempotency_key)' } }
         },
         {
@@ -597,7 +621,7 @@ if (compareVersions(current, minimumVersion) < 0) {
         },
         {
           tag: 'tecnica', label: 'Novos pedidos', title: 'Push avisa, a sincronização garante',
-          text: '<p>Quando a central atribui um pedido novo, um evento aciona o <strong>worker de push</strong>, e o app busca o delta assim que recebe o aviso.</p><p>Push não tem entrega garantida. Por isso o app também sincroniza ao abrir e periodicamente.</p>',
+          text: '<p>Siga as setas da API até o Worker de push e dele até o App. Quando a central atribui um pedido novo, um evento aciona o <strong>worker de push</strong>, e o app busca o delta assim que recebe o aviso.</p><p>Push não tem entrega garantida. Por isso o app também sincroniza ao abrir e periodicamente.</p>',
           scene: { type: 'diagram', on: ['api', 'push', 'app'], flow: ['e6', 'e7'] }
         },
         {
@@ -622,6 +646,7 @@ if (compareVersions(current, minimumVersion) < 0) {
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4', 'e5', 'e8'] }
         }
       ],
+      quiz: { q: "A central mudou o endereço de um pedido enquanto o entregador, offline, marcava a entrega com base na versão antiga. Como a API percebe?", options: ["Pelo horário do aparelho: o mais recente vence", "Comparando a baseVersion enviada na mutação com a versão atual do pedido", "Pela Idempotency-Key da mutação", "Não percebe: a última escrita sobrescreve"], answer: 1, why: "A versão em que a ação se baseou mostra que o registro mudou no servidor. A Idempotency-Key evita duplicidade, não conflito, e o relógio do aparelho não é confiável." },
       answer: 'Faria o app offline-first: os pedidos do dia ficam num banco local e a interface lê só dele. Cada ação do entregador vira uma mutação numa fila local persistida, com uma Idempotency-Key gerada no aparelho e a versão do registro em que ela se baseou. Ao reconectar, o app sincroniza em lote com uma API stateless, que aplica cada mutação em transação, usa a chave para não duplicar e detecta conflitos pela versão, devolvendo o estado atual quando houver divergência. Push avisaria sobre novos pedidos, mas o app também buscaria as mudanças ao abrir, porque push não tem entrega garantida.',
       deep: [
         {

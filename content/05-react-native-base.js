@@ -48,17 +48,17 @@ COURSE.add({
         },
         {
           tag: 'conceito', label: 'Bridge antiga', title: 'A bridge: mensagens JSON assíncronas',
-          text: '<p>Na arquitetura antiga, toda chamada entre JS e nativo virava uma <strong>mensagem serializada em JSON</strong>, enviada em lote por uma fila <strong>assíncrona</strong>.</p><p>O outro lado desserializava, executava e respondia do mesmo jeito.</p>',
+          text: '<p>Na arquitetura antiga, toda chamada entre JS e nativo virava uma <strong>mensagem serializada em JSON</strong>, enviada em lote por uma fila <strong>assíncrona</strong>.</p><p>O outro lado desserializava, executava e respondia do mesmo jeito.</p><p>No desenho: as setas acesas passam pela bridge, onde tudo vira JSON.</p>',
           scene: { type: 'diagram', on: ['js1', 'bridge', 'nat1'], flow: ['e1', 'e2'], badges: { bridge: 'JSON assíncrono' } }
         },
         {
           tag: 'problema', label: 'Gargalo', title: 'Scroll, gestos e animações engasgavam',
-          text: '<p>Eventos frequentes, como scroll e arrastar, atravessavam a bridge o tempo todo. Com a fila cheia, a resposta chegava atrasada e o frame era perdido.</p><p>Também não havia como fazer uma chamada <strong>síncrona</strong> ao nativo, mesmo quando fazia sentido.</p>',
+          text: '<p>Eventos frequentes, como scroll e arrastar, atravessavam a bridge o tempo todo. Com a fila cheia, a resposta chegava atrasada e o frame era perdido.</p><p>Também não havia como fazer uma chamada <strong>síncrona</strong> ao nativo, mesmo quando fazia sentido.</p><p>No desenho: a seta da bridge para o nativo está em vermelho, porque a mensagem chega atrasada.</p>',
           scene: { type: 'diagram', on: ['bridge', 'nat1'], fail: ['e2'], badges: { nat1: 'frame atrasado' } }
         },
         {
           tag: 'tecnica', label: 'JSI', title: 'JSI: chamada direta, sem serializar',
-          text: '<p>O <strong>JSI</strong> (JavaScript Interface) é uma camada em C++ que deixa o JavaScript segurar referências a objetos nativos e chamar seus métodos diretamente.</p><p>Sem JSON no meio. A chamada pode ser síncrona quando precisa, ou assíncrona.</p>',
+          text: '<p>O <strong>JSI</strong> (JavaScript Interface) é uma camada em C++ que deixa o JavaScript segurar referências a objetos nativos e chamar seus métodos diretamente.</p><p>Sem JSON no meio. A chamada pode ser síncrona quando precisa, ou assíncrona.</p><p>No desenho: o caminho de baixo passa pela JSI, sem a etapa de serialização.</p>',
           tip: { title: 'Bom saber', text: 'A Nova Arquitetura é o padrão desde o React Native 0.76 (fim de 2024), e as versões mais recentes já rodam só nela. Bibliotecas antigas funcionam por uma camada de interoperabilidade.' },
           scene: { type: 'diagram', on: ['js2', 'jsi', 'nat2'], flow: ['e3', 'e4'], badges: { jsi: 'sem serialização' } }
         },
@@ -91,6 +91,17 @@ COURSE.add({
           scene: { type: 'diagram', flow: ['e3', 'e4'], fail: ['e2'] }
         }
       ],
+      quiz: {
+        q: "Por que animações e gestos engasgavam na arquitetura antiga do React Native?",
+        options: [
+          "Porque o JavaScript é interpretado",
+          "Porque o React Native renderiza dentro de uma WebView",
+          "Porque toda comunicação passava pela bridge assíncrona, serializando JSON",
+          "Porque o Hermes ainda não existia"
+        ],
+        answer: 2,
+        why: "A bridge enfileirava mensagens JSON assíncronas entre JS e nativo. Com a JSI, o JS chama o nativo diretamente, sem serializar."
+      },
       answer: 'No React Native antigo, o JavaScript e o nativo se comunicavam pela bridge, com mensagens assíncronas serializadas em JSON, o que gerava gargalo em listas, gestos e animações. Na Nova Arquitetura, que é padrão desde a versão 0.76, o JSI permite chamar o nativo diretamente, o Fabric renderiza a interface em C++ e os TurboModules carregam módulos sob demanda, com contratos tipados pelo Codegen. Em um projeto novo, eu começaria com Expo e Hermes e verificaria se as bibliotecas usadas suportam a Nova Arquitetura.',
       deep: [
         {
@@ -156,12 +167,12 @@ export default TurboModuleRegistry.getEnforcing<Spec>('NativeDeviceInfo');`,
         },
         {
           tag: 'conceito', label: 'As threads', title: 'Quem faz o quê',
-          text: '<p>O toque chega na <strong>UI thread</strong>, vira evento para a <strong>JS thread</strong>, o React calcula a nova árvore, o <strong>Yoga</strong> calcula o layout e o resultado é aplicado na tela.</p>',
+          text: '<p>O toque chega na <strong>UI thread</strong>, vira evento para a <strong>JS thread</strong>, o React calcula a nova árvore, o <strong>Yoga</strong> calcula o layout e o resultado é aplicado na tela.</p><p>No desenho: o toque vai da UI thread para a JS thread, que passa pelo layout e devolve a tela pronta.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3', 'e4'] }
         },
         {
           tag: 'problema', label: 'JS ocupada', title: 'Trabalho pesado bloqueia tudo',
-          text: '<p>A JS thread roda um loop só, como o <a href="#event-loop">Event Loop</a> do Node. Um <code>JSON.parse</code> enorme ou um filtro em 50 mil itens segura essa thread.</p><p>Enquanto isso, eventos de toque ficam esperando e animações feitas em JS param.</p>',
+          text: '<p>A JS thread roda um loop só, como o <a href="#event-loop">Event Loop</a> do Node. Um <code>JSON.parse</code> enorme ou um filtro em 50 mil itens segura essa thread.</p><p>Enquanto isso, eventos de toque ficam esperando e animações feitas em JS param.</p><p>No desenho: a seta da UI thread para a JS thread está em vermelho, porque a JS está presa no loop.</p>',
           scene: { type: 'diagram', on: ['ui', 'js'], fail: ['e2'], bad: ['js'], badges: { js: 'loop de 800 ms' } }
         },
         {
@@ -206,6 +217,77 @@ function Card() {
           }
         },
         {
+          tag: "comparar",
+          label: "No tempo",
+          title: "Travando ou fluindo",
+          text: "<p>O mesmo cálculo de 800 ms ocupa a JS thread. A animação feita com <code>Animated</code> em JS para de ganhar frames durante todo esse tempo.</p><p>A animação com Reanimated roda como worklet na UI thread e continua a 60 fps, porque não depende da JS thread.</p>",
+          scene: {
+            type: "seq",
+            unit: "ms",
+            tmax: 1000,
+            note: "cálculo de 800 ms na JS thread",
+            lanes: [
+              {
+                id: "js",
+                label: "JS thread",
+                sub: "lógica do app"
+              },
+              {
+                id: "uia",
+                label: "Animated em JS",
+                sub: "depende da JS"
+              },
+              {
+                id: "uir",
+                label: "Reanimated",
+                sub: "worklet na UI thread"
+              }
+            ],
+            items: [
+              {
+                type: "span",
+                lane: "js",
+                from: 100,
+                to: 900,
+                label: "cálculo pesado (800 ms)",
+                tone: "err"
+              },
+              {
+                type: "span",
+                lane: "uia",
+                from: 0,
+                to: 100,
+                label: "ok",
+                tone: "ok"
+              },
+              {
+                type: "span",
+                lane: "uia",
+                from: 100,
+                to: 900,
+                label: "animação congelada",
+                tone: "err"
+              },
+              {
+                type: "span",
+                lane: "uia",
+                from: 900,
+                to: 1000,
+                label: "volta",
+                tone: "ok"
+              },
+              {
+                type: "span",
+                lane: "uir",
+                from: 0,
+                to: 1000,
+                label: "60 fps o tempo todo",
+                tone: "ok"
+              }
+            ]
+          }
+        },
+        {
           tag: 'solucao', label: 'JS leve', title: 'Mantenha a JS thread leve',
           text: '<p>A regra é tirar da JS thread tudo que não precisa estar lá.</p>',
           scene: {
@@ -220,6 +302,17 @@ function Card() {
           scene: { type: 'diagram', on: ['user', 'ui'], flow: ['e1'], good: ['ui'], badges: { ui: '60 fps mesmo com JS ocupada' } }
         }
       ],
+      quiz: {
+        q: "Um cálculo de 800 ms roda ao tocar num botão e a animação congela. Qual é a melhor correção?",
+        options: [
+          "Tirar o trabalho pesado da JS thread e animar com Reanimated na UI thread",
+          "Aumentar o duration da animação",
+          "Colocar setTimeout(0) dentro do loop",
+          "Trocar a FlatList por ScrollView"
+        ],
+        answer: 0,
+        why: "Com a JS thread bloqueada, a animação feita em JS não ganha frames. A animação na UI thread (worklet) continua fluindo, e o trabalho pesado deve sair da JS thread ou ser dividido."
+      },
       answer: 'O React Native tem uma JS thread, onde roda o React e a lógica do app, e a UI thread, que desenha as views nativas e recebe os toques. Se a JS thread fica ocupada com trabalho pesado, o app deixa de responder e as animações engasgam. Por isso eu manteria a JS thread leve, moveria processamento pesado para o backend ou para o nativo, e faria animações e gestos com Reanimated e Gesture Handler, que rodam na UI thread. Na API Animated, usaria useNativeDriver para transform e opacity.',
       deep: [
         {
@@ -366,6 +459,17 @@ async function loadNextPage() {
           }
         }
       ],
+      quiz: {
+        q: "Um feed de 10 mil itens usa ScrollView com map e trava ao abrir. O que resolve?",
+        options: [
+          "Usar FlatList ou FlashList para virtualizar e montar só o que está visível",
+          "Envolver o ScrollView com React.memo",
+          "Carregar as imagens em resolução maior",
+          "Montar a lista dentro de um useEffect"
+        ],
+        answer: 0,
+        why: "ScrollView monta todos os itens de uma vez. Listas virtualizadas montam só a janela visível e reciclam as células."
+      },
       answer: 'Para listas grandes, eu não usaria ScrollView, porque ele renderiza todos os itens de uma vez. Usaria FlatList ou FlashList, que virtualizam a lista e mantêm montados só os itens próximos da área visível. Configuraria keyExtractor estável, renderItem memoizado com React.memo no item e getItemLayout quando a altura é fixa. Para paginação infinita, protegeria o onEndReached contra chamadas duplicadas e usaria paginação por cursor no backend.',
       deep: [
         {
@@ -449,7 +553,7 @@ LIMIT 20;`,
         },
         {
           tag: 'conceito', label: 'Aninhados', title: 'Tabs com stacks dentro',
-          text: '<p>Cada aba costuma ter seu próprio stack. Na aba Home, você vai de Lista para Detalhe e volta, sem perder a posição das outras abas.</p>',
+          text: '<p>Cada aba costuma ter seu próprio stack. Na aba Home, você vai de Lista para Detalhe e volta, sem perder a posição das outras abas.</p><p>No desenho: a raiz abre as tabs, e a aba Home tem seu próprio stack.</p>',
           scene: { type: 'diagram', on: ['root', 'tabs', 'home'], flow: ['e2', 'e3'], badges: { home: 'Lista → Detalhe' } }
         },
         {
@@ -493,7 +597,7 @@ function OrderDetail({ route }) {
         },
         {
           tag: 'tecnica', label: 'Deep link', title: 'Abrir uma tela a partir de um link',
-          text: '<p>Um link como <code>meuapp://pedido/42</code>, vindo de uma notificação ou e-mail, abre direto a tela de Detalhe.</p><p>Para links <code>https://</code> abrirem o app, configure Universal Links (iOS) e App Links (Android), com arquivos de verificação no seu domínio.</p>',
+          text: '<p>Um link como <code>meuapp://pedido/42</code>, vindo de uma notificação ou e-mail, abre direto a tela de Detalhe.</p><p>Para links <code>https://</code> abrirem o app, configure Universal Links (iOS) e App Links (Android), com arquivos de verificação no seu domínio.</p><p>No desenho: o link abre direto a tela dentro da aba Home.</p>',
           scene: { type: 'diagram', on: ['link', 'home', 'tabs'], flow: ['e4'], badges: { link: 'push ou e-mail' } }
         },
         {
@@ -502,6 +606,17 @@ function OrderDetail({ route }) {
           scene: { type: 'diagram', flow: ['e2', 'e3', 'e4'] }
         }
       ],
+      quiz: {
+        q: "Você volta do detalhe para a lista e o useEffect da lista não roda de novo para atualizar os dados. Por quê?",
+        options: [
+          "É um bug do React Navigation",
+          "Faltou keyExtractor na FlatList",
+          "O useEffect só roda em produção",
+          "No stack, a tela anterior continua montada; use useFocusEffect para reagir ao foco"
+        ],
+        answer: 3,
+        why: "A lista nunca desmontou, então o efeito de montagem não roda de novo. useFocusEffect dispara toda vez que a tela volta a ficar em foco."
+      },
       answer: 'Eu usaria React Navigation com um navigator raiz que renderiza o fluxo de autenticação ou o app logado conforme o token, assim o histórico é trocado e o usuário não volta para o login. Dentro do app, organizaria abas com um stack por aba. Como as telas do stack continuam montadas, usaria useFocusEffect para recarregar dados quando a tela volta a ter foco. Passaria apenas ids nos params e configuraria deep linking com Universal Links e App Links para abrir telas a partir de notificações e e-mails.',
       deep: [
         {
@@ -648,6 +763,17 @@ const handlePress = useCallback((id) => open(id), [open]);
           }
         }
       ],
+      quiz: {
+        q: "O app ficou lento depois de uma feature nova. Qual é o primeiro passo?",
+        options: [
+          "Colocar useMemo em todos os componentes",
+          "Medir com o profiler do React Native DevTools e achar onde o tempo é gasto",
+          "Reescrever a tela em código nativo",
+          "Remover todas as imagens"
+        ],
+        answer: 1,
+        why: "Otimizar sem medir troca um problema por outro. O profiler mostra re-renderizações, tempo de inicialização e o que realmente custa."
+      },
       answer: 'Antes de otimizar, eu mediria em build de release num aparelho Android intermediário, usando o Profiler do React Native DevTools e o Perf Monitor para saber se o gargalo está na JS thread, na UI thread, na rede ou nas imagens. Para inicialização, usaria Hermes, carregaria telas sob demanda e adiaria SDKs não essenciais. Para re-renders, estabilizaria referências e aplicaria memoização onde a medição mostrasse ganho. Também pediria imagens no tamanho certo com cache em disco, removeria console.log do build de produção e acompanharia a performance real com Sentry ou Crashlytics.',
       deep: [
         {
@@ -740,7 +866,7 @@ const level = await Battery.getLevel();`,
         },
         {
           tag: 'tecnica', label: 'Codegen', title: 'Um contrato, duas implementações',
-          text: '<p>Sem Expo, o caminho é um <strong>TurboModule</strong>: você escreve a spec em TypeScript e o <strong>Codegen</strong> gera o código de ligação para iOS e Android.</p><p>Se o nativo não implementar o contrato, o build falha, em vez de quebrar em produção.</p>',
+          text: '<p>Sem Expo, o caminho é um <strong>TurboModule</strong>: você escreve a spec em TypeScript e o <strong>Codegen</strong> gera o código de ligação para iOS e Android.</p><p>Se o nativo não implementar o contrato, o build falha, em vez de quebrar em produção.</p><p>No desenho: o JS fala com a spec, e a spec leva às implementações de iOS e Android.</p>',
           scene: { type: 'diagram', flow: ['e1', 'e2', 'e3'], badges: { spec: 'spec em TypeScript' } }
         },
         {
@@ -802,6 +928,17 @@ async function getPosition() {
           }
         }
       ],
+      quiz: {
+        q: "Você precisa integrar um SDK de pagamento que só existe em Swift e Kotlin. Qual caminho?",
+        options: [
+          "Reescrever o SDK em JavaScript",
+          "Carregar o SDK dentro de uma WebView",
+          "Criar um módulo nativo (Expo Modules API ou TurboModule) com um contrato em TypeScript",
+          "Chamar o SDK pela bridge antiga com JSON"
+        ],
+        answer: 2,
+        why: "O módulo nativo expõe o SDK ao JavaScript por um contrato único, com uma implementação em iOS e outra em Android por trás."
+      },
       answer: 'Primeiro eu verificaria se existe uma biblioteca mantida, do Expo ou da comunidade, porque código nativo significa manter duas plataformas. Se fosse necessário, por exemplo para um SDK que só existe em Swift e Kotlin, escreveria um módulo com a Expo Modules API ou um TurboModule com spec em TypeScript e Codegen, garantindo um contrato tipado entre JavaScript e nativo. Para diferenças pequenas usaria Platform.select, e para permissões explicaria o motivo antes de pedir, trataria a negação sem quebrar o app e ofereceria abrir os Ajustes.',
       deep: [
         {

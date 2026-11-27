@@ -51,11 +51,13 @@ window.TRACKS = [
     stages: [
       { level: 'jp', title: 'Node.js por dentro', ids: ['event-loop', 'worker-threads', 'promises', 'streams', 'tratamento-erros', 'injecao-dependencia'] },
       { level: 'jp', title: 'Banco de dados', ids: ['transacoes-acid', 'indices', 'n-mais-1', 'sql-nosql', 'connection-pool'] },
-      { level: 'jp', title: 'Problemas clássicos', ids: ['concorrencia', 'race-condition', 'idempotencia', 'filas', 'retry-backoff', 'dlq', 'rate-limiting', 'cache-redis'] },
+      { level: 'jp', title: 'Concorrência e idempotência', ids: ['concorrencia', 'race-condition', 'idempotencia'] },
+      { level: 'jp', title: 'Filas, retry e cache', ids: ['filas', 'retry-backoff', 'dlq', 'rate-limiting', 'cache-redis'] },
       { level: 'jp', title: 'Escala e segurança', ids: ['escalabilidade', 'load-balancer', 'authn-authz', 'jwt-refresh', 'xss-csrf-sqli-cors', 'rbac-abac'] },
       { level: 'jp', title: 'Código e qualidade', ids: ['solid', 'clean-architecture', 'testes', 'ci-cd'] },
       { level: 'jp', title: 'Cenários de System Design', ids: ['estoque-limitado', 'notificacoes', 'modelo-system-design', 'quando-usar-tecnologia'] },
-      { level: 'senior', title: 'Sistemas distribuídos', ids: ['circuit-breaker', 'transactional-outbox', 'consistencia-eventual', 'saga', 'microsservicos', 'teorema-cap', 'replicacao-sharding', 'deadlock', 'memory-leak'] },
+      { level: 'senior', title: 'Resiliência e eventos', ids: ['circuit-breaker', 'transactional-outbox', 'consistencia-eventual', 'saga'] },
+      { level: 'senior', title: 'Arquitetura distribuída e dados', ids: ['microsservicos', 'teorema-cap', 'replicacao-sharding', 'deadlock', 'memory-leak'] },
       { level: 'senior', title: 'Produção', ids: ['observabilidade', 'deploy-rollback'] },
       { level: 'senior', title: 'Cenários sênior', ids: ['checkout', 'upload-arquivos', 'chat-tempo-real'] }
     ]
@@ -110,11 +112,13 @@ window.TRACKS = [
     stages: [
       { level: 'jp', title: 'JavaScript e Node.js', ids: ['event-loop', 'promises', 'streams', 'tratamento-erros'] },
       { level: 'jp', title: 'React', ids: ['renderizacao', 'use-effect', 'memoizacao', 'server-client-state', 'csr-ssr-ssg', 'optimistic-update'] },
-      { level: 'jp', title: 'API e banco de dados', ids: ['transacoes-acid', 'indices', 'n-mais-1', 'connection-pool', 'concorrencia', 'idempotencia', 'cache-redis', 'filas', 'retry-backoff'] },
+      { level: 'jp', title: 'Banco de dados', ids: ['transacoes-acid', 'indices', 'n-mais-1', 'connection-pool'] },
+      { level: 'jp', title: 'Problemas clássicos da API', ids: ['concorrencia', 'idempotencia', 'cache-redis', 'filas', 'retry-backoff'] },
       { level: 'jp', title: 'Segurança ponta a ponta', ids: ['authn-authz', 'jwt-refresh', 'xss-csrf-sqli-cors', 'rbac-abac'] },
       { level: 'jp', title: 'Qualidade e entrega', ids: ['solid', 'testes', 'ci-cd'] },
       { level: 'jp', title: 'Cenários de System Design', ids: ['estoque-limitado', 'busca-autocomplete', 'modelo-system-design', 'quando-usar-tecnologia'] },
-      { level: 'senior', title: 'Escala e resiliência', ids: ['escalabilidade', 'load-balancer', 'rate-limiting', 'circuit-breaker', 'dlq', 'transactional-outbox', 'consistencia-eventual', 'microsservicos', 'saga'] },
+      { level: 'senior', title: 'Escala', ids: ['escalabilidade', 'load-balancer', 'rate-limiting', 'microsservicos'] },
+      { level: 'senior', title: 'Resiliência e consistência', ids: ['circuit-breaker', 'dlq', 'transactional-outbox', 'consistencia-eventual', 'saga'] },
       { level: 'senior', title: 'Produção e arquitetura', ids: ['observabilidade', 'deploy-rollback', 'clean-architecture', 'hydration', 'code-splitting'] },
       { level: 'senior', title: 'Cenários sênior', ids: ['checkout', 'upload-arquivos', 'chat-tempo-real'] }
     ]

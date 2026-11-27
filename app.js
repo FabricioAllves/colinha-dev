@@ -192,30 +192,76 @@ function edgePoint(n, tx, ty) {
   return { x: n.x + dx * s, y: n.y + dy * s };
 }
 let diagUid = 0;
+/* Foco do passo: nós explícitos (on) ou derivados das arestas ativas e etiquetas */
+function focusOf(d, sc) {
+  if (sc.on && sc.on.length) return new Set(sc.on);
+  const s = new Set(Object.keys(sc.badges || {}));
+  const act = new Set([...(sc.flow || []), ...(sc.fail || [])]);
+  (d.edges || []).forEach(e => { if (act.has(e.id)) { s.add(e.from); s.add(e.to); } });
+  (sc.bad || []).forEach(x => s.add(x)); (sc.good || []).forEach(x => s.add(x));
+  return s.size ? s : null;
+}
+/* Montagem progressiva: em diagramas grandes, cada passo acrescenta as peças que explica */
+function visibleNodes(lesson, sc) {
+  const d = lesson.diagram;
+  const prog = d.progressive != null ? d.progressive : (d.nodes || []).length >= 8;
+  if (!prog) return { vis: null, fresh: new Set() };
+  const idx = (lesson.steps || []).findIndex(s => s.scene === sc);
+  const vis = new Set(); let prev = new Set();
+  for (let k = 0; k <= idx; k++) {
+    const s = lesson.steps[k].scene;
+    if (!s || s.type !== 'diagram') continue;
+    prev = new Set(vis);
+    const f = focusOf(d, s);
+    if (!f) (d.nodes || []).forEach(n => vis.add(n.id)); else f.forEach(id => vis.add(id));
+  }
+  const fresh = new Set([...vis].filter(id => !prev.has(id)));
+  return { vis, fresh: idx > 0 ? fresh : new Set() };
+}
+function focusCaption(lesson, sc) {
+  if (sc.note) return sc.note;
+  const d = lesson.diagram, nodes = Object.fromEntries((d.nodes || []).map(n => [n.id, n]));
+  const lbl = id => nodes[id] ? nodes[id].label : id;
+  const fl = (d.edges || []).filter(e => (sc.flow || []).includes(e.id));
+  const fa = (d.edges || []).filter(e => (sc.fail || []).includes(e.id));
+  const parts = [];
+  if (fl.length) {
+    const chain = [lbl(fl[0].from)]; let ok = true;
+    fl.forEach((e, i) => { if (i && fl[i - 1].to !== e.from) ok = false; chain.push(lbl(e.to)); });
+    parts.push(ok && fl.length <= 4 ? chain.join(' → ') : fl.slice(0, 3).map(e => `${lbl(e.from)} → ${lbl(e.to)}`).join(' · '));
+  }
+  if (fa.length) parts.push('falha em ' + fa.map(e => `${lbl(e.from)} → ${lbl(e.to)}`).join(', '));
+  if (!parts.length && sc.on && sc.on.length) parts.push(sc.on.slice(0, 4).map(lbl).join(' · '));
+  return parts.join(' · ');
+}
 function diagramSvg(lesson, sc) {
   const d = lesson.diagram;
   if (!d) return '<p class="muted">Diagrama não definido.</p>';
   const uid = 'd' + (++diagUid);
   const W = d.w || 720, H = d.h || 380;
   const nodes = Object.fromEntries((d.nodes || []).map(n => [n.id, n]));
-  const on = sc.on ? new Set(sc.on) : null;
+  const on = focusOf(d, sc);
+  const { vis, fresh } = visibleNodes(lesson, sc);
+  const shown = id => !vis || vis.has(id);
   const flow = new Set(sc.flow || []), fail = new Set(sc.fail || []);
   const anyEdgeState = flow.size || fail.size;
   const bad = new Set(sc.bad || []), good = new Set(sc.good || []);
-  let out = `<svg class="diagram" viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagrama: ${esc(lesson.title)}" style="min-width:${Math.min(W, 560)}px">
+  const big = W >= 760 || (d.nodes || []).length >= 8;
+  let out = `<svg class="diagram${big ? ' big' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagrama: ${esc(lesson.title)}" style="min-width:${Math.min(W, 560)}px">
   <defs>
     <marker id="${uid}-a" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path class="arrow" d="M0 0 10 5 0 10z" style="fill:var(--muted-2)"/></marker>
-    <marker id="${uid}-af" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--lc)"/></marker>
+    <marker id="${uid}-af" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--accent)"/></marker>
     <marker id="${uid}-ax" viewBox="0 0 10 10" refX="8.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="13" markerHeight="13" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" style="fill:var(--rust)"/></marker>
   </defs>`;
   (d.groups || []).forEach(g => {
-    out += `<g class="grp"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="14" style="${g.tone ? `fill:var(--${g.tone === 'green' ? 'green-tile' : g.tone})` : ''}"/><text x="${g.x + 12}" y="${g.y + 17}">${esc(g.label || '')}</text></g>`;
+    const has = !vis || (d.nodes || []).some(n => vis.has(n.id) && n.x >= g.x && n.x <= g.x + g.w && n.y >= g.y && n.y <= g.y + g.h);
+    if (!has) return;
+    out += `<g class="grp"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="14"/><text x="${g.x + 12}" y="${g.y + 17}">${esc(g.label || '')}</text></g>`;
   });
-  // arestas
   let labels = '', packets = '';
   (d.edges || []).forEach(e => {
     const a = nodes[e.from], b = nodes[e.to];
-    if (!a || !b) return;
+    if (!a || !b || !shown(e.from) || !shown(e.to)) return;
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const cv = e.curve || 0;
@@ -223,7 +269,8 @@ function diagramSvg(lesson, sc) {
     const p0 = edgePoint(a, cv ? cx : b.x, cv ? cy : b.y), p1 = edgePoint(b, cv ? cx : a.x, cv ? cy : a.y);
     const path = cv ? `M${p0.x.toFixed(1)} ${p0.y.toFixed(1)} Q${cx.toFixed(1)} ${cy.toFixed(1)} ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}` : `M${p0.x.toFixed(1)} ${p0.y.toFixed(1)} L${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
     const isFlow = flow.has(e.id), isFail = fail.has(e.id);
-    const cls = ['edge', e.dash ? 'dash' : '', isFlow ? 'flow' : '', isFail ? 'fail' : '', anyEdgeState && !isFlow && !isFail ? 'dim' : ''].join(' ');
+    const isNew = fresh.has(e.from) || fresh.has(e.to);
+    const cls = ['edge', e.dash ? 'dash' : '', isFlow ? 'flow' : '', isFail ? 'fail' : '', anyEdgeState && !isFlow && !isFail ? 'dim' : '', isNew ? 'fresh' : ''].join(' ');
     const mk = isFail ? `${uid}-ax` : isFlow ? `${uid}-af` : `${uid}-a`;
     const pid = `${uid}-${e.id}`;
     out += `<g class="${cls}"><path id="${pid}" class="ln" d="${path}" marker-end="url(#${mk})" ${e.both ? `marker-start="url(#${mk})"` : ''}/></g>`;
@@ -234,38 +281,102 @@ function diagramSvg(lesson, sc) {
       labels += `<g class="${cls}"><g class="elbl"><rect x="${(lx - tw / 2).toFixed(1)}" y="${(ly - 9).toFixed(1)}" width="${tw.toFixed(1)}" height="18" rx="9"/><text x="${lx.toFixed(1)}" y="${(ly + 3.5).toFixed(1)}" text-anchor="middle">${esc(e.label)}</text></g></g>`;
     }
     if (isFail) {
-      const fx = e.label ? lx : lx, fy = e.label ? ly - 20 : ly;
+      const fx = lx, fy = e.label ? ly - 20 : ly;
       labels += `<g class="xmark"><circle cx="${fx}" cy="${fy}" r="8"/><path d="M${fx - 3.5} ${fy - 3.5}l7 7M${fx + 3.5} ${fy - 3.5}l-7 7"/></g>`;
     }
-    if (isFlow && !reduceMotion) {
-      packets += `<circle class="packet" r="5"><animateMotion dur="${e.dur || 1.6}s" repeatCount="indefinite"><mpath href="#${pid}"/></animateMotion></circle>`;
-    }
+    if (isFlow && !reduceMotion) packets += `<circle class="packet" r="5"><animateMotion dur="${e.dur || 1.6}s" repeatCount="indefinite"><mpath href="#${pid}"/></animateMotion></circle>`;
   });
-  // nós
   let nodesSvg = '', badges = '';
   (d.nodes || []).forEach(n => {
+    if (!shown(n.id)) return;
     const w = nodeW(n), hw = w / 2;
     const st = on ? (on.has(n.id) ? 'on' : 'dim') : '';
-    const cls = ['node', `t-${n.tone || 'paper'}`, st, bad.has(n.id) ? 'bad' : '', good.has(n.id) ? 'good' : ''].join(' ');
+    const cls = ['node', `t-${n.tone || 'paper'}`, st, bad.has(n.id) ? 'bad' : '', good.has(n.id) ? 'good' : '', fresh.has(n.id) ? 'fresh' : ''].join(' ');
     const hasIcon = !!n.icon;
     const tx = hasIcon ? -hw + 44 : 0, anchor = hasIcon ? 'start' : 'middle';
-    nodesSvg += `<g class="${cls}" transform="translate(${n.x} ${n.y})">
+    nodesSvg += `<g class="${cls}" transform="translate(${n.x} ${n.y})"><g class="nin">
       <rect class="ring" x="${-hw - 6}" y="${-NH / 2 - 6}" width="${w + 12}" height="${NH + 17}" rx="14"/>
       <rect class="depth" x="${-hw}" y="${-NH / 2 + 5}" width="${w}" height="${NH}" rx="11"/>
       <rect class="face" x="${-hw}" y="${-NH / 2}" width="${w}" height="${NH}" rx="11"/>
       ${hasIcon ? `<rect x="${-hw + 9}" y="-14" width="28" height="28" rx="8" style="fill:var(--sheet);stroke:var(--ink);stroke-width:1.3"/><g class="ico" transform="translate(${-hw + 14} -9)">${icon(n.icon, 18)}</g>` : ''}
       <text class="lbl" x="${tx}" y="${n.sub ? -1 : 4}" text-anchor="${anchor}">${esc(n.label)}</text>
       ${n.sub ? `<text class="sub" x="${tx}" y="14" text-anchor="${anchor}">${esc(n.sub)}</text>` : ''}
-    </g>`;
+    </g></g>`;
     const bt = sc.badges && sc.badges[n.id];
     if (bt) {
       const bw = String(bt).length * 6.5 + 18;
-      const by = n.y - NH / 2 - 22;
+      const by = n.y - NH / 2 - 3;
       badges += `<g class="badge scene-in"><rect x="${n.x - bw / 2}" y="${by - 10}" width="${bw}" height="21" rx="10.5"/><text x="${n.x}" y="${by + 4}" text-anchor="middle">${esc(bt)}</text></g>`;
     }
   });
   out += nodesSvg + labels + packets + badges + '</svg>';
-  return `<div style="width:100%;overflow-x:auto;display:grid;place-items:center">${out}</div>`;
+  const cap = focusCaption(lesson, sc);
+  const total = (d.nodes || []).length, count = vis ? vis.size : total;
+  return `<div style="width:100%;display:grid;gap:10px;justify-items:center">
+    ${cap || (vis && count < total) ? `<div class="focus-cap">${cap ? `<span class="fc-dot"></span><span><b>Agora:</b> ${esc(cap)}</span>` : ''}${vis && count < total ? `<span class="fc-build">${count} de ${total} peças</span>` : ''}</div>` : ''}
+    <div style="width:100%;overflow-x:auto;display:grid;place-items:center">${out}</div></div>`;
+}
+
+/* Diagrama de sequência: uma faixa por participante, tempo correndo para a direita */
+const SEQ_TONE = { ok: 'var(--green-3)', err: 'var(--rust)', info: 'var(--accent)', warn: 'var(--orange-ink)', muted: 'var(--muted-2)', violet: 'var(--violet-ink)' };
+function seqSvg(sc) {
+  const lanes = sc.lanes || [], items = sc.items || [];
+  const tmax = sc.tmax || Math.max(1, ...items.map(i => Math.max(i.to || 0, i.at2 || 0, i.at || 0)));
+  const W = 760, L = 150, R = 36, T = 26, LH = 62, H = T + lanes.length * LH + 44;
+  const x = t => L + (t / tmax) * (W - L - R);
+  const li = Object.fromEntries(lanes.map((l, i) => [l.id, i]));
+  const y = id => T + li[id] * LH + LH / 2;
+  const uid = 's' + (++diagUid);
+  const col = k => SEQ_TONE[k] || SEQ_TONE.info;
+  const placed = [];
+  const place = (cx, cy, w, anchor) => {
+    const x0 = anchor === 'start' ? cx : cx - w / 2;
+    const hit = yy => placed.some(r => x0 < r.x + r.w + 4 && x0 + w + 4 > r.x && yy - 12 < r.y + 4 && yy + 4 > r.y - 12);
+    const tries = [0, -16, 16, -32, 32, -48];
+    let yy = cy;
+    for (const d of tries) { if (!hit(cy + d)) { yy = cy + d; break; } }
+    placed.push({ x: x0, y: yy, w });
+    return yy;
+  };
+  const tw = t => String(t || '').length * 6.7 + 12;
+  let s = `<svg class="seq" viewBox="0 0 ${W} ${H}" role="img" aria-label="Diagrama de sequência" style="min-width:560px"><defs>`;
+  Object.entries(SEQ_TONE).forEach(([k, c]) => { s += `<marker id="${uid}-${k}" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M0 0 10 5 0 10z" style="fill:${c}"/></marker>`; });
+  s += `</defs>`;
+  lanes.forEach((l, i) => {
+    const yy = T + i * LH;
+    s += `<rect class="lane-bg" x="0" y="${yy + 4}" width="${W}" height="${LH - 8}" rx="12" ${i % 2 ? '' : 'style="opacity:.0"'}/>`;
+    s += `<line class="lane-ln" x1="${L}" x2="${W - R}" y1="${yy + LH / 2}" y2="${yy + LH / 2}"/>`;
+    s += `<text class="lane-lbl" x="14" y="${yy + LH / 2 - (l.sub ? 3 : -4)}">${esc(l.label)}</text>${l.sub ? `<text class="lane-sub" x="14" y="${yy + LH / 2 + 13}">${esc(l.sub)}</text>` : ''}`;
+  });
+  const ticks = sc.ticks || Array.from({ length: 5 }, (_, i) => Math.round(tmax * i / 4 * 100) / 100);
+  const axY = T + lanes.length * LH + 14;
+  s += `<line class="axis" x1="${L}" x2="${W - R}" y1="${axY}" y2="${axY}"/>`;
+  ticks.forEach(t => { s += `<line class="axis" x1="${x(t)}" x2="${x(t)}" y1="${axY - 4}" y2="${axY + 4}"/><text class="tick" x="${x(t)}" y="${axY + 18}" text-anchor="middle">${String(t).replace('.', ',')}${sc.unit ? ' ' + esc(sc.unit) : ''}</text>`; });
+  items.forEach((it, k) => {
+    const delay = reduceMotion ? 0 : k * 0.28;
+    const c = col(it.tone);
+    let g = '';
+    if (it.type === 'span' && li[it.lane] != null) {
+      const x1 = x(it.from), x2 = x(it.to), yy = y(it.lane);
+      const wd = Math.max(6, x2 - x1);
+      const fits = String(it.label || '').length * 6.4 + 12 < wd;
+      const ly = it.label ? (fits ? (placed.push({ x: x1 + wd / 2 - tw(it.label) / 2, y: yy + 4, w: tw(it.label) }), yy + 4) : place(x1, yy - 18, tw(it.label), 'start')) : 0;
+      g = `<rect x="${x1}" y="${yy - 12}" width="${wd}" height="24" rx="7" style="fill:color-mix(in srgb, ${c} 18%, var(--paper));stroke:${c};stroke-width:1.5"/>${it.label ? `<text class="it-lbl" x="${fits ? x1 + wd / 2 : x1}" y="${ly}" text-anchor="${fits ? 'middle' : 'start'}">${esc(it.label)}</text>` : ''}`;
+    } else if (it.type === 'dot' && li[it.lane] != null) {
+      const xx = x(it.at), yy = y(it.lane);
+      const ly = it.label ? place(xx, yy - 14, tw(it.label), 'middle') : 0;
+      g = `<circle cx="${xx}" cy="${yy}" r="7" style="fill:${c};stroke:var(--paper);stroke-width:2"/>${it.label ? `${ly !== yy - 14 ? `<line x1="${xx}" y1="${yy - 8}" x2="${xx}" y2="${ly + 3}" style="stroke:${c};stroke-width:1;stroke-dasharray:2 2"/>` : ''}<text class="it-lbl" x="${xx}" y="${ly}" text-anchor="middle">${esc(it.label)}</text>` : ''}`;
+    } else if (it.type === 'msg' && li[it.from] != null && li[it.to] != null) {
+      const x1 = x(it.at), x2 = x(it.at2 != null ? it.at2 : it.at), y1 = y(it.from), y2 = y(it.to);
+      const mxx = (x1 + x2) / 2, myy = (y1 + y2) / 2;
+      const mw = String(it.label || '').length * 6.1 + 14;
+      const ly = it.label ? place(mxx, myy + 4, mw, 'middle') : 0;
+      g = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2 + (y2 > y1 ? -8 : 8)}" style="stroke:${c};stroke-width:2" marker-end="url(#${uid}-${it.tone && SEQ_TONE[it.tone] ? it.tone : 'info'})"/>${it.label ? `<rect x="${mxx - mw / 2}" y="${ly - 13}" width="${mw}" height="18" rx="9" class="msg-bg"/><text class="it-lbl" x="${mxx}" y="${ly}" text-anchor="middle">${esc(it.label)}</text>` : ''}`;
+    }
+    if (g) s += `<g class="seq-it" style="animation-delay:${delay}s">${g}</g>`;
+  });
+  s += '</svg>';
+  return `<div style="width:100%;display:grid;gap:10px;justify-items:center">${sc.note ? `<div class="focus-cap"><span class="fc-dot"></span><span><b>Agora:</b> ${esc(sc.note)}</span></div>` : ''}<div style="width:100%;overflow-x:auto;display:grid;place-items:center">${s}</div></div>`;
 }
 
 /* =========================================================
@@ -730,6 +841,7 @@ function renderScene(el, lesson, sc) {
   try {
     switch (sc.type) {
       case 'diagram': html = diagramSvg(lesson, sc); break;
+      case 'seq': html = seqSvg(sc); break;
       case 'code': html = codeBox(sc); break;
       case 'table': html = tableBox(sc); break;
       case 'compare': html = compareBox(sc); break;
@@ -799,6 +911,7 @@ function renderLesson(l) {
       <div class="card stepper"><div class="stepper-head"><span class="eyebrow">Nesta lição</span><span class="muted" id="stepCount"></span></div>
         <div class="steps-row" id="stepsRow">${steps.map((s, i) => `<button class="st" data-i="${i}" aria-label="Passo ${i + 1}: ${esc(s.label || s.title)}"><b>${i + 1}</b><span>${esc(s.label || '')}</span></button>`).join('')}</div>
       </div>
+      ${l.quiz ? `<div class="card quiz" id="quiz"><span class="eyebrow">Teste rápido</span><h3>${esc(l.quiz.q)}</h3><div class="qopts">${qz(l).options.map((o, i) => `<button class="qopt" type="button" data-i="${i}"><span class="k">${'ABCD'[i] || i + 1}</span><span>${esc(o)}</span></button>`).join('')}</div><div class="qwhy" id="qwhy" hidden></div></div>` : ''}
       ${(l.deep && l.deep.length) ? `<div class="deep"><div class="sec-head"><h2 style="font-size:15px;display:flex;gap:8px;align-items:center">${icon('book', 16)} Aprofundar</h2><p>Código e tabelas da conversa para revisar com calma.</p></div>${l.deep.map(deepBlock).join('')}</div>` : ''}
       <div class="lesson-next">
         ${prev ? `<a class="btn ghost" href="#${prev.id}">${icon('arrowL', 14)} ${esc(prev.title)}</a>` : '<span></span>'}
@@ -829,8 +942,31 @@ function renderLesson(l) {
   $('#pause').onclick = togglePause;
   const ca = $('#copyAns'); if (ca) ca.onclick = () => copyText(l.answer, ca);
   const ra = $('#revealAns'); if (ra) ra.onclick = unlockAnswer;
+  setupQuiz(l);
   placeStepCard();
   goStep(0, true);
+}
+/* Embaralha as opções de forma estável por aula, para a resposta certa não cair sempre na mesma letra */
+const QZ = new Map();
+function qz(l) {
+  if (QZ.has(l.id)) return QZ.get(l.id);
+  let h = 2166136261; for (const ch of l.id) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const rnd = () => { h ^= h << 13; h >>>= 0; h ^= h >> 17; h ^= h << 5; h >>>= 0; return h / 4294967296; };
+  const idx = (l.quiz.options || []).map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  const r = { options: idx.map(i => l.quiz.options[i]), answer: idx.indexOf(l.quiz.answer) };
+  QZ.set(l.id, r); return r;
+}
+function setupQuiz(l) {
+  const box = $('#quiz'); if (!box || !l.quiz) return;
+  $$('.qopt', box).forEach(b => b.onclick = () => {
+    const ans = qz(l).answer, i = +b.dataset.i, ok = i === ans;
+    $$('.qopt', box).forEach(x => { x.disabled = true; if (+x.dataset.i === ans) x.classList.add('right'); });
+    if (!ok) b.classList.add('wrong');
+    const w = $('#qwhy'); w.hidden = false;
+    w.innerHTML = `<b>${ok ? 'Isso mesmo.' : 'Quase.'}</b> ${l.quiz.why || ''} <button class="btn ghost sm" type="button" id="qagain">Tentar de novo</button>`;
+    $('#qagain').onclick = () => { $$('.qopt', box).forEach(x => { x.disabled = false; x.classList.remove('right', 'wrong'); }); w.hidden = true; };
+  });
 }
 const narrowMQ = matchMedia('(min-width: 0px)');
 function placeStepCard() {
@@ -1000,7 +1136,7 @@ function renderTrack(t) {
           <li>${icon('activity', 16)} ${ids.filter(id => (BY_ID[id].steps || []).some(s => s.scene && s.scene.type === 'widget')).length} simulações interativas</li>
           <li>${icon('code', 16)} Código e tabelas para revisar</li>
           <li>${icon('mic', 16)} Resposta de entrevista em cada aula</li>
-          <li>${icon('cards', 16)} Simulado com 15 perguntas</li>
+          <li>${icon('cards', 16)} Simulado com flashcards</li>
         </ul></div>
       </aside>
     </div>
@@ -1016,15 +1152,23 @@ function renderResumo() {
   </section></div>`;
 }
 function renderQuiz() {
-  const cards = X.flashcards || [];
-  let seen = new Set();
-  $('#app').innerHTML = `<div class="page"><section class="sheet block">
-    <div class="sec-head"><div><span class="eyebrow">Simulado</span><h2 style="font-size:22px;margin-top:6px">Flashcards de entrevista</h2><p>Tente responder mentalmente antes de virar o cartão.</p></div><div class="wg-row"><span class="pill green" id="fcCount">0/${cards.length}</span><button class="btn sm" id="fcReset">${icon('restart', 13)} Reiniciar simulado</button></div></div>
-    <div class="flash">${cards.map((c, i) => `<button class="fc" data-i="${i}" aria-label="Pergunta ${i + 1}: ${esc(c.q)}"><div class="in"><div class="face front"><span class="num">PERGUNTA ${String(i + 1).padStart(2, '0')}</span><div class="qq">${esc(c.q)}</div><span class="hint">Clique para revelar a resposta</span></div><div class="face back"><span class="num">RESPOSTA</span><div class="aa">${esc(c.a)}</div>${c.id && BY_ID[c.id] ? `<span class="hint" style="color:var(--green-ink)">Lição: ${esc(BY_ID[c.id].title)}</span>` : ''}</div></div></button>`).join('')}</div>
-  </section></div>`;
-  const upd = () => $('#fcCount').textContent = `${seen.size}/${cards.length}`;
-  $$('.fc').forEach(b => b.onclick = () => { b.classList.toggle('flip'); seen.add(+b.dataset.i); upd(); });
-  $('#fcReset').onclick = () => { seen = new Set(); $$('.fc').forEach(b => b.classList.remove('flip')); upd(); };
+  const all = X.flashcards || [];
+  const t = ACTIVE && TR_BY[ACTIVE];
+  const tIds = t ? new Set(trackIds(t)) : null;
+  let mode = t ? 'trilha' : 'todas';
+  const draw = () => {
+    const cards = mode === 'trilha' && tIds ? all.filter(c => tIds.has(c.id)) : all;
+    let seen = new Set();
+    $('#app').innerHTML = `<div class="page"><section class="block">
+      <div class="sec-head"><div><span class="eyebrow">Simulado</span><h2 style="margin-top:6px">Flashcards de entrevista</h2><p>Tente responder em voz alta antes de virar o cartão.</p></div><div class="wg-row">${t ? `<div class="seg" role="group" aria-label="Filtro"><button type="button" data-f="trilha" class="${mode === 'trilha' ? 'on' : ''}">Trilha ${esc(t.title)}</button><button type="button" data-f="todas" class="${mode === 'todas' ? 'on' : ''}">Todas</button></div>` : ''}<span class="pill" id="fcCount">0/${cards.length}</span><button class="btn sm" id="fcReset">Reiniciar</button></div></div>
+      <div class="flash">${cards.map((c, i) => `<button class="fc" data-i="${i}" aria-label="Pergunta ${i + 1}: ${esc(c.q)}"><div class="in"><div class="face front"><span class="num">PERGUNTA ${String(i + 1).padStart(2, '0')}</span><div class="qq">${esc(c.q)}</div><span class="hint">Toque para ver a resposta</span></div><div class="face back"><span class="num">RESPOSTA</span><div class="aa">${esc(c.a)}</div>${c.id && BY_ID[c.id] ? `<span class="hint">Aula: ${esc(BY_ID[c.id].title)}</span>` : ''}</div></div></button>`).join('')}</div>
+    </section></div>`;
+    const upd = () => $('#fcCount').textContent = `${seen.size}/${cards.length}`;
+    $$('.fc').forEach(b => b.onclick = () => { b.classList.toggle('flip'); seen.add(+b.dataset.i); upd(); });
+    $('#fcReset').onclick = () => { seen = new Set(); $$('.fc').forEach(b => b.classList.remove('flip')); upd(); };
+    $$('[data-f]').forEach(b => b.onclick = () => { mode = b.dataset.f; draw(); });
+  };
+  draw();
 }
 function renderPlan() {
   const groups = X.plan || [];
@@ -1171,9 +1315,9 @@ function route() {
   if (cleanupFn) { try { cleanupFn(); } catch (e) {} cleanupFn = null; }
   cur.lesson = null;
   try {
-    if (BY_ID[h]) { renderLesson(BY_ID[h]); document.title = `${BY_ID[h].title} · Entrevista Full Stack`; }
-    else if (TR_BY[h]) { renderTrack(TR_BY[h]); document.title = `Trilha ${TR_BY[h].title} · Entrevista Full Stack`; }
-    else if (PAGES[h]) { PAGES[h].render(); document.title = h === 'inicio' ? 'Entrevista Full Stack' : `${PAGES[h].title} · Entrevista Full Stack`; }
+    if (BY_ID[h]) { renderLesson(BY_ID[h]); document.title = `${BY_ID[h].title} · Colinha.dev`; }
+    else if (TR_BY[h]) { renderTrack(TR_BY[h]); document.title = `Trilha ${TR_BY[h].title} · Colinha.dev`; }
+    else if (PAGES[h]) { PAGES[h].render(); document.title = h === 'inicio' ? 'Colinha.dev · revisão tech para entrevistas' : `${PAGES[h].title} · Colinha.dev`; }
     else { renderHome(); }
   } catch (e) {
     console.error(e);
