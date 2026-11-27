@@ -832,12 +832,13 @@ function renderLesson(l) {
   placeStepCard();
   goStep(0, true);
 }
-const narrowMQ = matchMedia('(max-width: 1180px)');
+const narrowMQ = matchMedia('(min-width: 0px)');
 function placeStepCard() {
   const card = $('.step-card'), stage = $('#stage'), side = $('.side');
   if (!card || !stage || !side) return;
-  if (narrowMQ.matches) { if (card.parentElement !== stage.parentElement) stage.after(card); }
-  else if (card.parentElement !== side) side.prepend(card);
+  if (card.parentElement !== stage.parentElement) stage.after(card);
+  const stepper = $('.l-main .stepper');
+  if (stepper && side.parentElement !== stepper.parentElement) stepper.after(side);
 }
 try { narrowMQ.addEventListener('change', placeStepCard); } catch (e) { narrowMQ.addListener(placeStepCard); }
 function unlockAnswer() { const a = $('#answerCard'); if (a) { a.classList.remove('locked'); const r = $('#revealAns'); if (r) r.remove(); } }
